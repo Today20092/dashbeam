@@ -63,7 +63,8 @@ jobs:
         id: setup-ndk
         with:
           ndk-version: r28b
-          local-cache: true
+          # A restored NDK cache came back without its `clang` link.
+          local-cache: false
 
       - name: NDK and SDK env
         shell: bash
