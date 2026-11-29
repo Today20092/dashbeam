@@ -107,6 +107,8 @@ jobs:
             exit 1
           fi
           gen=src-tauri/gen/android
+          # init keeps an existing folder and then misses the Java sources.
+          rm -rf "$gen"
           env -u CI npx tauri android init --ci
           git checkout HEAD -- "$gen/app/src/main/"
           echo "$KEY_BASE64" | base64 -d > "$RUNNER_TEMP/preview.jks"
