@@ -1,0 +1,138 @@
+name: 'android-preview-apk'
+
+# Fork builds: publishes an installable APK of `main` on the Releases page. It is
+# signed with a preview key and has its own application id, so it installs next
+# to the official app. The tag must not look like `v1.2.3`, which starts `publish`.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'frontend/**'
+      - 'engine/**'
+      - 'wasm-bridge/**'
+      - 'src-tauri/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/android-preview-apk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-preview-apk
+  cancel-in-progress: true
+
+jobs:
+  preview-apk:
+    name: Preview APK (arm64)
+    if: github.repository_owner != 'tonyantony300'
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          version: 10.12.1
+
+      - name: Set up Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: build-tools;36.0.0 platform-tools platforms;android-36
+
+      - name: Set up NDK
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779
+        id: setup-ndk
+        with:
+          ndk-version: r28b
+          local-cache: true
+
+      - name: NDK and SDK env
+        shell: bash
+        run: |
+          NDK_PATH="${{ steps.setup-ndk.outputs.ndk-path }}"
+          echo "NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Set Rust 1.91 and Android target
+        uses: dtolnay/rust-toolchain@3056ad9b1fc916cb9a55f7f72ae4a848b7d50249 # 1.91.0
+        with:
+          components: rustfmt
+          targets: aarch64-linux-android
+
+      - name: Install WASM build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --version 0.2.126 --locked
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        with:
+          workspaces: './src-tauri -> target'
+          key: ubuntu-22.04-android-preview
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build signed preview APK
+        shell: bash
+        env:
+          KEY_BASE64: ${{ secrets.PREVIEW_ANDROID_KEY_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.PREVIEW_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEY_BASE64" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Set the PREVIEW_ANDROID_KEY_BASE64 and PREVIEW_ANDROID_KEY_PASSWORD secrets."
+            exit 1
+          fi
+          gen=src-tauri/gen/android
+          env -u CI npx tauri android init --ci
+          git checkout HEAD -- "$gen/app/src/main/"
+          echo "$KEY_BASE64" | base64 -d > "$RUNNER_TEMP/preview.jks"
+          printf 'keyAlias=preview\nkeyPassword=%s\nstoreFile=%s\nstorePassword=%s\n' \
+            "$KEY_PASSWORD" "$RUNNER_TEMP/preview.jks" "$KEY_PASSWORD" > "$gen/keystore.properties"
+          node scripts/apply-android-release-gradle-patches.js
+          sed -i 's/applicationId = "com.dashbeam.android"/applicationId = "com.dashbeam.android.preview"/' "$gen/app/build.gradle.kts"
+          sed -i -E 's#(<string name="(app_name|main_activity_title)">)[^<]*<#\1DashBeam Preview<#' "$gen/app/src/main/res/values/strings.xml"
+          grep -q 'com.dashbeam.android.preview' "$gen/app/build.gradle.kts"
+          grep -q 'DashBeam Preview' "$gen/app/src/main/res/values/strings.xml"
+          env -u CI npx tauri android build --apk --split-per-abi --target aarch64 -- --locked
+          apk="$gen/app/build/outputs/apk/arm64/release/app-arm64-release.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          cp "$apk" DashBeam-preview-arm64.apk
+
+      - name: Publish to the Releases page
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          gh release delete android-preview --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-preview DashBeam-preview-arm64.apk \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Android preview $version (${GITHUB_SHA::7})" \
+            --notes "Unofficial test build of $GITHUB_REPOSITORY at $GITHUB_SHA, for 64-bit ARM Android devices. It installs as **DashBeam Preview**, next to the official app, and does not share its data."
