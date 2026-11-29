@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "Enviar",
 	"webPreview": {
 		"banner": "Modo de vista previa - las transferencias de archivos requieren la app de escritorio.",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "App de escritorio y enlaces del proyecto",
 		"notice": "La versión web no admite conexiones directas - el tráfico se enruta a través de relays públicos cifrados y la velocidad está limitada. Tus archivos siguen cifrados de todos modos. Usa la app de escritorio/CLI o relays personalizados para una mejor experiencia.",
-		"platforms": "AltSendme está disponible como app de escritorio, Android, CLI y web.",
+		"platforms": "DashBeam está disponible como app de escritorio, Android, CLI y web.",
 		"website": "Sitio web"
 	},
 	"receive": "Recibir",
@@ -39,7 +39,7 @@
 		"startSharing": "Iniciar compartición",
 		"startingShare": "Iniciando compartición...",
 		"stopSharing": "Detener compartición",
-		"shareThisTicket": "Comparte este ticket:",
+		"shareThisTicket": "Ticket de uso único",
 		"sendThisTicket": "Envía este ticket a la persona que quiera recibir tu archivo",
 		"keepAppOpen": "Mantén esta aplicación abierta mientras otros descargan tus archivos",
 		"fileLabel": "Archivo:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "Añadir más carpetas",
 		"multipleItemsSelected": "{{firstName}} y {{count}} más",
 		"removeFromSelection": "Quitar de la selección",
+		"itemCount": "{{count}} elementos",
+		"calculatingSize": "Calculando tamaño…",
+		"sizeUnavailable": "Tamaño no disponible",
+		"reviewFiles": "Revisar archivos",
+		"searchFiles": "Buscar archivos",
+		"noMatches": "Ningún archivo coincide con la búsqueda.",
+		"sortLabel": "Ordenar por",
+		"sortAdded": "Orden de adición",
+		"sortName": "Nombre",
+		"sortSize": "Más grandes primero",
+		"removedItem": "Se quitó {{name}}",
+		"removeItem": "Quitar {{name}}",
+		"selectionCleared": "Selección borrada",
+		"removeAll": "Quitar todo",
+		"addMore": "Añadir más",
+		"categories": {
+			"folders": "Carpetas",
+			"photos": "Fotos",
+			"videos": "Vídeos",
+			"audio": "Audio",
+			"documents": "Documentos",
+			"archives": "Archivos comprimidos",
+			"other": "Otros"
+		},
 		"copyToClipboard": "Copiar al portapapeles",
 		"description": "Descripción (opcional)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "Empareja dispositivos en Ajustes y vuelve aquí para enviar sin un enlace.",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "Aún no hay dispositivos emparejados",
-				"hint": "Elige un dispositivo - la transferencia comienza cuando lo acepte.",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "Emparejar dispositivos en Ajustes",
 				"nodeUnavailable": "El envío a dispositivos no está disponible ahora. Aún puedes usar Transferencia única en la otra pestaña.",
 				"searchNoResults": "Ningún dispositivo emparejado coincide con tu búsqueda.",
 				"searchPlaceholder": "Buscar dispositivos emparejados",
-				"title": "Enviar a un dispositivo emparejado"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "Enviar a un dispositivo emparejado",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "Cualquiera con este enlace puede recibir tus archivos.",
 				"transferInProgress": "Transferencia en curso - abre Transferencia única para ver los detalles.",
@@ -127,7 +154,7 @@
 		"noFolderSelected": "Ninguna carpeta seleccionada",
 		"conflictsMore": "... y {{count}} más",
 		"pasteTicket": "Pega aquí el ticket:",
-		"ticketPlaceholder": "AltSendme ticket de recepción...",
+		"ticketPlaceholder": "DashBeam ticket de recepción...",
 		"howToReceive": "Cómo recibir archivos",
 		"instruction1": "El remitente debe estar online y compartiendo un archivo",
 		"instruction2": "Obtén un ticket del remitente",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}} quiere enviarte {{count}} archivo(s) ({{size}}). Acepta para iniciar la descarga.",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} quiere enviarte {{count}} archivo(s). Acepta para iniciar la descarga.",
 		"receiveFromPairedTitle": "Archivo entrante de un dispositivo emparejado",
-		"saveLocation": "Ubicación de guardado:"
+		"saveLocation": "Ubicación de guardado:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "Progreso de la transferencia",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "Tema e idioma",
 			"general": "General",
-			"relay": "Relay",
 			"network": "Red",
 			"notification": "Notificaciones",
-			"devices": "Dispositivos"
+			"devices": "Dispositivos",
+			"infra": "Infra"
 		},
 		"theme": {
 			"description": "Selecciona tu tema preferido",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "Menú contextual del Explorador",
-					"description": "Añadir «Enviar con AltSendme» al menú contextual del Explorador de Windows"
+					"description": "Añadir «Enviar con DashBeam» al menú contextual del Explorador de Windows"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "Servidores relay",
-				"description": "Controla qué servidores relay de iroh usa AltSendme para atravesar NAT y conexiones de respaldo cifradas.",
+				"description": "Controla qué servidores relay de iroh usa DashBeam para atravesar NAT y conexiones de respaldo cifradas.",
 				"modeDefault": "Automático (relays públicos)",
 				"modeDefaultDesc": "Usa los relays públicos predeterminados de iroh. Lo mejor para la mayoría de usuarios.",
 				"modeCustom": "Personalizado (autoalojado)",
-				"modeCustomDesc": "Usa tu(s) propio(s) servidor(es) relay. Consulta deploy/relay en el repositorio del proyecto.",
+				"modeCustomDesc": "Usa tu(s) propio(s) servidor(es) relay. Consulta",
 				"modeDisabled": "Desactivado",
 				"modeDisabledDesc": "No usar relays. Solo conexiones directas; puede fallar con NAT estricto.",
 				"urlsLabel": "URLs de relay",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "¿Usar relays personalizados?",
 				"confirmCustomDescription": "Has elegido usar tus propios relays autoalojados. Si tus relays personalizados no están disponibles, las transferencias volverán automáticamente a los relays públicos y se te notificará. Los relays solo ayudan a tus dispositivos a conectarse en condiciones de red difíciles, y tus transferencias siempre permanecen cifradas de extremo a extremo.",
 				"confirmContinue": "Continuar",
-				"confirmCustomDescriptionWithPolicy": "Has elegido usar relays personalizados autoalojados. Si no están disponibles, AltSendme seguirá la política de respaldo seleccionada en los ajustes de Relay. Los relays solo ayudan a tus dispositivos a conectarse en condiciones de red difíciles, y tus transferencias siempre permanecen cifradas de extremo a extremo.",
+				"confirmCustomDescriptionWithPolicy": "Has elegido usar relays personalizados autoalojados. Si no están disponibles, DashBeam seguirá la política de respaldo seleccionada en los ajustes de Relay. Los relays solo ayudan a tus dispositivos a conectarse en condiciones de red difíciles, y tus transferencias siempre permanecen cifradas de extremo a extremo.",
 				"fallbackDescription": "Elige qué ocurre cuando tu relay personalizado no está disponible.",
 				"fallbackLabel": "Política de respaldo",
 				"fallbackPublic": "Usar relays públicos si es necesario",
 				"fallbackPublicDesc": "Recurre a relays públicos de iroh cuando los relays personalizados no estén disponibles.",
 				"fallbackStrict": "Permanecer en relays personalizados",
-				"fallbackStrictDesc": "Fallar la transferencia en lugar de cambiar a relays públicos. Ideal para configuraciones privadas."
+				"fallbackStrictDesc": "Fallar la transferencia en lugar de cambiar a relays públicos. Ideal para configuraciones privadas.",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "Servidor de descubrimiento",
+				"description": "Controla cómo los dispositivos se encuentran entre sí por clave pública (pkarr). Es independiente de los relays y solo afecta al descubrimiento de endpoints.",
+				"modeDefault": "Automático (descubrimiento público)",
+				"modeDefaultDesc": "Usa los servidores de descubrimiento públicos predeterminados de iroh. Ideal para la mayoría de usuarios.",
+				"modeCustom": "Personalizado (autoalojado)",
+				"modeCustomDesc": "Publica y resuelve direcciones de dispositivos a través de tu propio servidor pkarr por HTTPS. Consulta",
+				"docsLink": "infra/dns",
+				"urlLabel": "URL de descubrimiento (pkarr)",
+				"urlDescription": "El endpoint HTTPS pkarr de tu servidor de descubrimiento, p. ej. https://dns.example.com/pkarr.",
+				"urlInvalidHint": "Introduce una URL HTTPS válida",
+				"urlVerified": "Verificado",
+				"dnsOriginLabel": "Origen DNS (opcional)",
+				"dnsOriginDescription": "Nombre de host para resolución DNS real (DnsAddressLookup), p. ej. example.com. Requiere DNS autoritativo en el puerto 53 y delegación NS en tu servidor. Déjalo vacío para resolución solo por HTTPS.",
+				"dnsOriginInvalidHint": "Introduce un nombre de host como example.com, o déjalo vacío",
+				"privacyNote": "Para una configuración totalmente privada, configura la misma URL de descubrimiento (y el mismo origen DNS, si está definido) en los dispositivos emisor y receptor.",
+				"testConnection": "Probar conexión",
+				"verifySuccess": "Conexión de descubrimiento OK",
+				"verifySuccessDesc": "{{url}}\nverificada correctamente ({{latency}} ms).",
+				"verifySuccessDescGeneric": "Publicado correctamente en tu servidor de descubrimiento configurado.",
+				"verifyFailed": "Falló la conexión de descubrimiento",
+				"confirmCustomTitle": "¿Usar descubrimiento personalizado?",
+				"confirmCustomDescription": "Has elegido un servidor de descubrimiento autoalojado personalizado. Emisor y receptor necesitan la misma URL de descubrimiento (y el mismo origen DNS, si está definido) para que los dispositivos se encuentren por clave pública. El descubrimiento solo ayuda a localizar endpoints; las transferencias siguen cifradas de extremo a extremo.",
+				"confirmContinue": "Continuar"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "Este dispositivo",
 			"thisDeviceHint": "Nombre mostrado a los dispositivos con los que te emparejas. El sistema operativo y el tipo de dispositivo se detectan automáticamente.",
 			"title": "Dispositivos emparejados",
-			"unpairedHint": "Este dispositivo eliminó el emparejamiento. Quítalo de tu lista."
+			"unpairedHint": "Este dispositivo eliminó el emparejamiento. Quítalo de tu lista.",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

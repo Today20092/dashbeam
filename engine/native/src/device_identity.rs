@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
 
 use anyhow::Context;
 use data_encoding::HEXLOWER;
@@ -62,13 +62,25 @@ impl DeviceIdentity {
 
 pub struct PairedDeviceStore {
     path: PathBuf,
+    /// Serializes all read-modify-write cycles so concurrent callers don't
+    /// race on the shared `.tmp` rename path.
+    file_lock: Mutex<()>,
 }
 
 impl PairedDeviceStore {
     pub fn new(data_dir: &Path) -> Self {
         Self {
             path: data_dir.join("paired-devices.json"),
+            file_lock: Mutex::new(()),
         }
+    }
+
+    /// The guard protects no in-memory state, so poisoning would only turn a
+    /// one-off panic into a permanently unusable store.
+    fn lock_file(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.file_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn list(&self) -> anyhow::Result<Vec<PairedDevice>> {
@@ -85,7 +97,7 @@ impl PairedDeviceStore {
     }
 
     pub fn remember(&self, device: PairedDevice) -> anyhow::Result<PairedDevice> {
-
+        let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let id = device.endpoint_id.to_lowercase();
         if let Some(existing) = file
@@ -114,6 +126,7 @@ impl PairedDeviceStore {
 
     pub fn rename(&self, endpoint_id: &str, display_name: &str) -> anyhow::Result<PairedDevice> {
         let normalized = normalize_display_name(display_name).map_err(anyhow::Error::msg)?;
+        let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let id = endpoint_id.to_lowercase();
         let existing = file
@@ -127,8 +140,27 @@ impl PairedDeviceStore {
         Ok(saved)
     }
 
-    pub fn forget(&self, endpoint_id: &str) -> anyhow::Result<()> {
+    pub fn trust_paired_device(
+        &self,
+        endpoint_id: &str,
+        trust: bool,
+    ) -> anyhow::Result<PairedDevice> {
+        let _guard = self.lock_file();
+        let mut file = self.read_file()?;
+        let id = endpoint_id.to_lowercase();
+        let existing = file
+            .devices
+            .iter_mut()
+            .find(|d| d.endpoint_id.to_lowercase() == id)
+            .context("paired device not found")?;
+        existing.trusted = trust;
+        let saved = existing.clone();
+        self.write_file(&file)?;
+        Ok(saved)
+    }
 
+    pub fn forget(&self, endpoint_id: &str) -> anyhow::Result<()> {
+        let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let id = endpoint_id.to_lowercase();
         file.devices
@@ -138,7 +170,7 @@ impl PairedDeviceStore {
     }
 
     pub fn touch(&self, endpoint_id: &str, last_seen_at: u64) -> anyhow::Result<()> {
-
+        let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let id = endpoint_id.to_lowercase();
         if let Some(existing) = file
@@ -153,7 +185,7 @@ impl PairedDeviceStore {
     }
 
     pub fn mark_unpaired_remotely(&self, endpoint_id: &str) -> anyhow::Result<Option<PairedDevice>> {
-
+        let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let id = endpoint_id.to_lowercase();
         let saved = if let Some(existing) = file
@@ -173,6 +205,7 @@ impl PairedDeviceStore {
     }
 
     pub fn mark_stale_after_local_identity_rotation(&self) -> anyhow::Result<usize> {
+        let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let mut updated = 0usize;
         for device in &mut file.devices {
@@ -296,6 +329,8 @@ pub struct PairedDeviceInfo {
     pub relay_url: Option<String>,
     #[serde(default)]
     pub pairing_status: PairingStatus,
+    #[serde(default)]
+    pub trusted: bool,
     pub online: bool,
 }
 
@@ -310,9 +345,21 @@ impl PairedDeviceInfo {
             last_seen_at: device.last_seen_at,
             relay_url: device.relay_url,
             pairing_status: device.pairing_status,
+            trusted: device.trusted,
             online,
         }
     }
+}
+
+/// Online/total counts across *actively* paired devices, for the tray summary.
+/// Peers that unpaired remotely — or whose local identity went stale — are
+/// excluded from both counts: the tray must not advertise a device the user
+/// cannot actually reach.
+pub fn presence_summary(devices: &[PairedDeviceInfo]) -> (usize, usize) {
+    let active = devices.iter().filter(|d| d.pairing_status.is_active());
+    let total = active.clone().count();
+    let online = active.filter(|d| d.online).count();
+    (online, total)
 }
 
 /// Serializable device info for the frontend.
@@ -332,5 +379,149 @@ impl From<&DeviceIdentity> for DeviceInfo {
             device_type: id.device_type(),
             os: id.os(),
         }
+    }
+}
+
+#[cfg(test)]
+mod presence_summary_tests {
+    use super::*;
+    use protocol::identity::PairingStatus;
+
+    fn info(endpoint_id: &str, online: bool, status: PairingStatus) -> PairedDeviceInfo {
+        PairedDeviceInfo {
+            endpoint_id: endpoint_id.to_string(),
+            display_name: "Device".to_string(),
+            device_type: "laptop".to_string(),
+            os: "macos".to_string(),
+            paired_at: 0,
+            last_seen_at: 0,
+            relay_url: None,
+            pairing_status: status,
+            trusted: false,
+            online,
+        }
+    }
+
+    #[test]
+    fn counts_only_actively_paired_devices() {
+        let devices = vec![
+            info("a", true, PairingStatus::Active),
+            info("b", false, PairingStatus::Active),
+            info("c", true, PairingStatus::Active),
+        ];
+        assert_eq!(presence_summary(&devices), (2, 3));
+    }
+
+    #[test]
+    fn excludes_inactive_pairings_from_both_counts() {
+        // An unpaired-remotely peer must not be advertised in the tray, even
+        // if a stale presence entry still says it is online.
+        let devices = vec![
+            info("a", true, PairingStatus::Active),
+            info("b", true, PairingStatus::UnpairedRemotely),
+            info("c", false, PairingStatus::StaleLocalIdentity),
+        ];
+        assert_eq!(presence_summary(&devices), (1, 1));
+    }
+
+    #[test]
+    fn empty_list_is_zero_of_zero() {
+        assert_eq!(presence_summary(&[]), (0, 0));
+    }
+}
+
+#[cfg(test)]
+mod trust_flag_tests {
+    use super::{PairedDeviceInfo, PairedDeviceStore};
+    use protocol::identity::{PairedDevice, PairingStatus};
+
+    fn device(endpoint_id: &str) -> PairedDevice {
+        PairedDevice {
+            endpoint_id: endpoint_id.to_string(),
+            display_name: "Studio Mac".to_string(),
+            device_type: "desktop".to_string(),
+            os: "macos".to_string(),
+            paired_at: 1,
+            last_seen_at: 1,
+            relay_url: None,
+            pairing_status: PairingStatus::Active,
+            trusted: false,
+        }
+    }
+
+    #[test]
+    fn trust_persists_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+
+        let saved = store.trust_paired_device("aaaa", true).unwrap();
+        assert!(saved.trusted);
+
+        // A fresh store reads the same file back from disk.
+        let reopened = PairedDeviceStore::new(dir.path());
+        assert!(reopened.get("aaaa").unwrap().unwrap().trusted);
+    }
+
+    #[test]
+    fn trusting_an_unknown_device_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        assert!(store.trust_paired_device("missing", true).is_err());
+    }
+
+    #[test]
+    fn remember_preserves_trust_on_an_existing_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+        store.trust_paired_device("aaaa", true).unwrap();
+
+        // Re-pairing or a presence refresh must not silently untrust.
+        let mut refreshed = device("aaaa");
+        refreshed.display_name = "Renamed".to_string();
+        refreshed.last_seen_at = 99;
+        store.remember(refreshed).unwrap();
+
+        let stored = store.get("aaaa").unwrap().unwrap();
+        assert!(stored.trusted);
+        assert_eq!(stored.display_name, "Renamed");
+    }
+
+    #[test]
+    fn forget_drops_trust_with_the_pairing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+        store.trust_paired_device("aaaa", true).unwrap();
+
+        store.forget("aaaa").unwrap();
+        assert!(store.get("aaaa").unwrap().is_none());
+
+        // Re-pairing the same peer starts untrusted.
+        store.remember(device("aaaa")).unwrap();
+        assert!(!store.get("aaaa").unwrap().unwrap().trusted);
+    }
+
+    #[test]
+    fn legacy_file_without_the_field_reads_as_untrusted() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("paired-devices.json"),
+            r#"{"devices":[{"endpoint_id":"aaaa","display_name":"Old","device_type":"laptop","os":"linux","paired_at":1,"last_seen_at":2}]}"#,
+        )
+        .unwrap();
+
+        let store = PairedDeviceStore::new(dir.path());
+        let stored = store.get("aaaa").unwrap().unwrap();
+        assert!(!stored.trusted);
+        assert_eq!(stored.display_name, "Old");
+    }
+
+    #[test]
+    fn paired_device_info_carries_trust_to_the_frontend() {
+        let mut d = device("aaaa");
+        d.trusted = true;
+        assert!(PairedDeviceInfo::from_device(d, true).trusted);
     }
 }

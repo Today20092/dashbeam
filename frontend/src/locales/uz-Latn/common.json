@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "Yuborish",
 	"webPreview": {
 		"banner": "Ko'rib chiqish rejimi - fayl uzatish desktop ilovasini talab qiladi.",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "Desktop ilova va loyiha havolalari",
 		"notice": "Veb versiyasi to'g'ridan-to'g'ri ulanishlarni qo'llab-quvvatlamaydi - trafik shifrlangan ommaviy relay'lar orqali o'tadi va tezlik cheklangan. Fayllaringiz har qanday holatda shifrlangan qoladi. Yaxshiroq tajriba uchun desktop/CLI ilova yoki maxsus relay'lardan foydalaning.",
-		"platforms": "AltSendme desktop, Android, CLI va veb sifatida mavjud.",
+		"platforms": "DashBeam desktop, Android, CLI va veb sifatida mavjud.",
 		"website": "Veb-sayt"
 	},
 	"receive": "Qabul qilish",
@@ -39,7 +39,7 @@
 		"startSharing": "Ulashishni boshlash",
 		"startingShare": "Ulashish boshlanmoqda...",
 		"stopSharing": "Ulashishni to'xtatish",
-		"shareThisTicket": "Ushbu ticketni ulashing:",
+		"shareThisTicket": "Bir martalik ulashish ticketi",
 		"sendThisTicket": "Ushbu ticketni faylingizni qabul qiladigan kishiga yuboring",
 		"keepAppOpen": "Boshqalar fayllaringizni yuklab olayotganda ilovani ochiq qoldiring",
 		"fileLabel": "Fayl:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "Yana papkalar qo'shish",
 		"multipleItemsSelected": "{{firstName}} va yana {{count}}",
 		"removeFromSelection": "Tanlovdan olib tashlash",
+		"itemCount": "{{count}} ta element",
+		"calculatingSize": "Hajm hisoblanmoqda…",
+		"sizeUnavailable": "Hajm mavjud emas",
+		"reviewFiles": "Fayllarni koʻrib chiqish",
+		"searchFiles": "Fayllarni qidirish",
+		"noMatches": "Qidiruvga mos fayl topilmadi.",
+		"sortLabel": "Saralash",
+		"sortAdded": "Qoʻshilgan tartib",
+		"sortName": "Nomi",
+		"sortSize": "Avval kattalari",
+		"removedItem": "{{name}} olib tashlandi",
+		"removeItem": "{{name}}ni olib tashlash",
+		"selectionCleared": "Tanlov tozalandi",
+		"removeAll": "Hammasini olib tashlash",
+		"addMore": "Yana qoʻshish",
+		"categories": {
+			"folders": "Jildlar",
+			"photos": "Rasmlar",
+			"videos": "Videolar",
+			"audio": "Audio",
+			"documents": "Hujjatlar",
+			"archives": "Arxivlar",
+			"other": "Boshqa"
+		},
 		"copyToClipboard": "Buferga nusxalash",
 		"description": "Tavsif (ixtiyoriy)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "Sozlamalarda qurilmalarni juftlang, keyin havolasiz yuborish uchun bu yerga qayting.",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "Hali juftlangan qurilmalar yo'q",
-				"hint": "Qurilma tanlang - qabul qilinganda uzatish boshlanadi.",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "Sozlamalarda qurilmalarni juftlash",
 				"nodeUnavailable": "Qurilmaga yuborish hozir mavjud emas. Boshqa tabdagi bir martalik uzatishdan foydalanishingiz mumkin.",
 				"searchNoResults": "Qidiruvga mos juftlangan qurilmalar topilmadi.",
 				"searchPlaceholder": "Juftlangan qurilmalarni qidirish",
-				"title": "Juftlangan qurilmaga yuborish"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "Juftlangan qurilmaga yuborish",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "Bu havolaga ega bo'lgan har kim fayllaringizni qabul qilishi mumkin.",
 				"transferInProgress": "Uzatish davom etmoqda - tafsilotlar uchun bir martalik uzatishni oching.",
@@ -127,7 +154,7 @@
 		"noFolderSelected": "Papka tanlanmagan",
 		"conflictsMore": "... va yana {{count}}",
 		"pasteTicket": "Ticketni bu yerga qo'ying:",
-		"ticketPlaceholder": "AltSendme qabul qilish ticketi...",
+		"ticketPlaceholder": "DashBeam qabul qilish ticketi...",
 		"howToReceive": "Fayllarni qanday qabul qilish",
 		"instruction1": "Yuboruvchi onlayn bo'lishi va fayl ulashayotgan bo'lishi kerak",
 		"instruction2": "Yuboruvchidan ticket oling",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}} sizga {{count}} ta fayl ({{size}}) yubormoqchi. Yuklab olishni boshlash uchun qabul qiling.",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} sizga {{count}} ta fayl yubormoqchi. Yuklab olishni boshlash uchun qabul qiling.",
 		"receiveFromPairedTitle": "Juftlangan qurilmadan kiruvchi fayl",
-		"saveLocation": "Saqlash joyi:"
+		"saveLocation": "Saqlash joyi:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "Uzatish jarayoni",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "Ko'rinish va til",
 			"general": "Umumiy",
-			"relay": "Relay",
 			"network": "Tarmoq",
 			"notification": "Bildirishnomalar",
-			"devices": "Qurilmalar"
+			"devices": "Qurilmalar",
+			"infra": "Infra"
 		},
 		"theme": {
 			"description": "Afzal ko‘rgan mavzuingizni tanlang",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "Explorer kontekst menyusi",
-					"description": "Windows Explorer o‘ng tugma menyusiga «AltSendme bilan yuborish» qo‘shish"
+					"description": "Windows Explorer o‘ng tugma menyusiga «DashBeam bilan yuborish» qo‘shish"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "Relay serverlari",
-				"description": "AltSendme NAT traversal va shifrlangan zaxira ulanishlar uchun qaysi iroh relay serverlaridan foydalanishini boshqaring.",
+				"description": "DashBeam NAT traversal va shifrlangan zaxira ulanishlar uchun qaysi iroh relay serverlaridan foydalanishini boshqaring.",
 				"modeDefault": "Avtomatik (ommaviy relay)",
 				"modeDefaultDesc": "Standart ommaviy iroh relay'laridan foydalanadi. Ko'pchilik foydalanuvchilar uchun eng yaxshi.",
 				"modeCustom": "Maxsus (self-hosted)",
-				"modeCustomDesc": "O'z relay server(lar)ingizdan foydalaning. Loyiha repo'sidagi deploy/relay'ga qarang.",
+				"modeCustomDesc": "O'z relay server(lar)ingizdan foydalaning. Qarang:",
 				"modeDisabled": "O'chirilgan",
 				"modeDisabledDesc": "Relay ishlatmang. Faqat to'g'ridan-to'g'ri ulanishlar; qattiq NAT'da muvaffaqiyatsiz bo'lishi mumkin.",
 				"urlsLabel": "Relay URL'lari",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "Maxsus relay'lar ishlatilsinmi?",
 				"confirmCustomDescription": "Siz o'zingiz joylashtirgan maxsus relay'lardan foydalanishni tanladingiz. Agar maxsus relay'laringiz mavjud bo'lmasa, uzatishlar avtomatik ravishda ommaviy relay'larga qaytadi va sizga xabar beriladi. Relay'lar faqat qurilmalaringizga murakkab tarmoq sharoitlarida ulanishda yordam beradi, va uzatishlaringiz har doim uchma-uch shifrlangan bo'lib qoladi.",
 				"confirmContinue": "Davom etish",
-				"confirmCustomDescriptionWithPolicy": "Siz maxsus self-hosted relay'lardan foydalanishni tanladingiz. Agar ularga ulanib bo'lmasa, AltSendme Relay sozlamalarida tanlangan fallback siyosatiga amal qiladi. Relay'lar faqat murakkab tarmoq sharoitida qurilmalaringizni ulashga yordam beradi va uzatishlaringiz har doim uchma-uch shifrlangan bo'lib qoladi.",
+				"confirmCustomDescriptionWithPolicy": "Siz maxsus self-hosted relay'lardan foydalanishni tanladingiz. Agar ularga ulanib bo'lmasa, DashBeam Relay sozlamalarida tanlangan fallback siyosatiga amal qiladi. Relay'lar faqat murakkab tarmoq sharoitida qurilmalaringizni ulashga yordam beradi va uzatishlaringiz har doim uchma-uch shifrlangan bo'lib qoladi.",
 				"fallbackDescription": "Maxsus relay'ingizga ulanib bo'lmaganda nima bo'lishini tanlang.",
 				"fallbackLabel": "Fallback siyosati",
 				"fallbackPublic": "Kerak bo'lsa ommaviy relay'lardan foydalanish",
 				"fallbackPublicDesc": "Maxsus relay'larga ulanib bo'lmaganda ommaviy iroh relay'lariga qaytish.",
 				"fallbackStrict": "Maxsus relay'larda qolish",
-				"fallbackStrictDesc": "Ommaviy relay'larga o'tmasdan uzatishni muvaffaqiyatsiz qilish. Maxfiy sozlamalar uchun eng yaxshi."
+				"fallbackStrictDesc": "Ommaviy relay'larga o'tmasdan uzatishni muvaffaqiyatsiz qilish. Maxfiy sozlamalar uchun eng yaxshi.",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "Discovery server",
+				"description": "Qurilmalar bir-birini ochiq kalit (pkarr) orqali qanday topishini boshqaradi. Relay’dan alohida va faqat endpoint discovery’ga ta’sir qiladi.",
+				"modeDefault": "Avtomatik (ommaviy discovery)",
+				"modeDefaultDesc": "iroh’ning standart ommaviy discovery serverlaridan foydalanadi. Ko‘pchilik foydalanuvchilar uchun eng yaxshi.",
+				"modeCustom": "Maxsus (self-hosted)",
+				"modeCustomDesc": "O'z pkarr serveringiz orqali HTTPS da qurilma manzillarini e'lon qiling va resolve qiling. Qarang:",
+				"docsLink": "infra/dns",
+				"urlLabel": "Discovery (pkarr) URL",
+				"urlDescription": "Discovery serveringizning HTTPS pkarr endpoint’i, masalan https://dns.example.com/pkarr.",
+				"urlInvalidHint": "Yaroqli HTTPS URL kiriting",
+				"urlVerified": "Tasdiqlandi",
+				"dnsOriginLabel": "DNS origin (ixtiyoriy)",
+				"dnsOriginDescription": "Haqiqiy DNS rezolyutsiyasi (DnsAddressLookup) uchun host nomi, masalan example.com. Serverda 53-portda authoritative DNS va NS delegatsiyasi talab qilinadi. Faqat HTTPS rezolyutsiya uchun bo‘sh qoldiring.",
+				"dnsOriginInvalidHint": "example.com kabi host nomini kiriting yoki bo‘sh qoldiring",
+				"privacyNote": "To‘liq shaxsiy sozlash uchun yuboruvchi va qabul qiluvchi qurilmalarda bir xil discovery URL (va o‘rnatilgan bo‘lsa, bir xil DNS origin) ni sozlang.",
+				"testConnection": "Ulanishni tekshirish",
+				"verifySuccess": "Discovery ulanishi OK",
+				"verifySuccessDesc": "{{url}}\nmuvaffaqiyatli tasdiqlandi ({{latency}} ms).",
+				"verifySuccessDescGeneric": "Sozlangan discovery serverga muvaffaqiyatli e’lon qilindi.",
+				"verifyFailed": "Discovery ulanishi muvaffaqiyatsiz",
+				"confirmCustomTitle": "Maxsus discovery ishlatilsinmi?",
+				"confirmCustomDescription": "Siz maxsus self-hosted discovery serverini tanladingiz. Qurilmalar ochiq kalit orqali bir-birini topishi uchun yuboruvchi va qabul qiluvchi bir xil discovery URL (va o‘rnatilgan bo‘lsa, bir xil DNS origin) dan foydalanishi kerak. Discovery faqat endpointlarni topishga yordam beradi; uzatishlar uchdan-uch shifrlangan holda qoladi.",
+				"confirmContinue": "Davom etish"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "Bu qurilma",
 			"thisDeviceHint": "Juftlagan qurilmalaringizga ko'rsatiladigan nom. OS va qurilma turi avtomatik aniqlanadi.",
 			"title": "Juftlangan qurilmalar",
-			"unpairedHint": "Bu qurilma juftlikni bekor qildi. Ro'yxatdan olib tashlang."
+			"unpairedHint": "Bu qurilma juftlikni bekor qildi. Ro'yxatdan olib tashlang.",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

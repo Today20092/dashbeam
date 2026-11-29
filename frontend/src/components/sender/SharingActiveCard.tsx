@@ -1,7 +1,7 @@
 import { useState } from 'react'
+import { IS_MOBILE, IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import type { SharingControlsProps } from '../../types/sender'
-import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import {
 	Sheet,
 	SheetContent,
@@ -28,12 +28,17 @@ export function SharingActiveCard({
 	isNodeStatusPending = false,
 	pairedInviteStatus = {},
 	onInvitePairedDevice,
+	onInviteNearbyDevice,
 	onCopyTicket,
 	onStopSharing,
 	onSetBroadcast,
 }: SharingControlsProps) {
 	const { t } = useTranslation()
-	const [devicesOpen, setDevicesOpen] = useState(false)
+	// Desktop shows the device list alongside the share link; mobile has no room,
+	// so it starts collapsed behind the "send to a device" button.
+	const [devicesOpen, setDevicesOpen] = useState(
+		IS_PAIRING_CAPABLE && !IS_MOBILE
+	)
 
 	return (
 		<>
@@ -50,14 +55,22 @@ export function SharingActiveCard({
 				onCopyTicket={onCopyTicket}
 				onSetBroadcast={onSetBroadcast}
 				onStopSharing={onStopSharing}
-				showPairedDevicesOption={IS_PAIRING_CAPABLE}
+				showPairedDevicesOption={IS_PAIRING_CAPABLE && !devicesOpen}
 				onOpenPairedDevices={() => setDevicesOpen(true)}
 			/>
 
 			{IS_PAIRING_CAPABLE ? (
 				<Sheet open={devicesOpen} onOpenChange={setDevicesOpen}>
-					<SheetContent side="right" inset className="sm:max-w-sm">
-						<SheetHeader>
+					{/* Phones get a wider backdrop strip to tap-dismiss; the trimmed
+					    gutters below keep the content width unchanged. */}
+					<SheetContent
+						side="right"
+						inset
+						className="max-sm:w-[calc(100%-(--spacing(16)))] sm:max-w-sm"
+						focusPopupOnOpen={IS_MOBILE}
+						safeArea
+					>
+						<SheetHeader className="max-sm:px-4">
 							<SheetTitle>
 								{t('common:sender.sharingActive.devices.title')}
 							</SheetTitle>
@@ -67,7 +80,7 @@ export function SharingActiveCard({
 						</SheetHeader>
 						<SheetPanel
 							scrollFade={false}
-							className="flex h-full min-h-0 flex-col overflow-hidden !pt-0 !pb-4"
+							className="flex h-full min-h-0 flex-col overflow-hidden !pt-0 !pb-4 max-sm:px-4"
 						>
 							<PairedDevicesPanel
 								pairedDevices={pairedDevices}
@@ -76,6 +89,7 @@ export function SharingActiveCard({
 								isNodeStatusPending={isNodeStatusPending}
 								hasTicket={Boolean(ticket)}
 								onInvitePairedDevice={onInvitePairedDevice}
+								onInviteNearbyDevice={onInviteNearbyDevice}
 								onInviteSuccess={() => setDevicesOpen(false)}
 								showHeader={false}
 								showSearch

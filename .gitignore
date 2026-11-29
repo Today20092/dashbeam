@@ -29,11 +29,14 @@ tmp2/
 *.temp
 
 # Application specific
+.dashbeam-*
 .sendme-*
 .keystore.jks
 
 # Self-hosted relay config (per-deployment values; may contain secrets)
-deploy/relay/iroh-relay.conf
+infra/relay/iroh-relay.conf
+# Self-hosted discovery config (per-deployment values)
+infra/dns/config.toml
 
 # IDE and editor files
 .vscode/
@@ -123,19 +126,35 @@ src-tauri/gen/*
 !README
 !**/README.md
 !**/README
+!**/README*.md
 !PRIVACY.md
 !CONTRIBUTING.md
+!SECURITY.md
+!CODE_OF_CONDUCT.md
 
 # Project docs (kept local; not published)
-docs/
+# Use docs/* (not docs/) so docs/readme/ can be re-included
+docs/*
+!docs/readme/
+!docs/readme/**
+# User-facing; linked from README and the bug report template
+!docs/troubleshooting.md
 
 .github-reference/
 .github-reference-readest/
-docs/fdroid-metadata-example.yml
-docs/fdroid-metadata-example.yml
+!docs/fdroid-metadata-example.yml
 .pnpm-store/
 pnpm-store/
 monorepo-reference
 
 .vercel
 random
+
+# Nix / direnv (flake.nix, flake.lock and .envrc are tracked)
+.direnv/
+result
+result-*
+.envrc.local
+
+# flatpak-builder-lint scratch dir (created when linting the manifest locally)
+.flatpak-builder/

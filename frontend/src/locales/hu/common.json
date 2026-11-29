@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "Küldés",
 	"webPreview": {
 		"banner": "Előnézeti mód - fájlátvitelhez asztali alkalmazás szükséges.",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "Asztali alkalmazás és projektlinkek",
 		"notice": "A webes verzió nem támogat közvetlen kapcsolatokat - a forgalom titkosított nyilvános relay-ken keresztül megy, és a sebesség korlátozott. A fájljaid mindenesetre titkosítva maradnak. Jobb élményért használd az asztali/CLI alkalmazást vagy egyéni relay-ket.",
-		"platforms": "Az AltSendme elérhető asztali, Android, CLI és webes formában.",
+		"platforms": "Az DashBeam elérhető asztali, Android, CLI és webes formában.",
 		"website": "Weboldal"
 	},
 	"receive": "Fogadás",
@@ -39,7 +39,7 @@
 		"startSharing": "Megosztás indítása",
 		"startingShare": "Megosztás folyamatban...",
 		"stopSharing": "Megosztás leállítása",
-		"shareThisTicket": "Ezt a jegyet add át:",
+		"shareThisTicket": "Egyszeri megosztási jegy",
 		"sendThisTicket": "A fogadófélnek ezt a jegyet add át",
 		"keepAppOpen": "Tartsd megnyitva ezt az ablakot, míg a többiek letölti a fájl(okat)",
 		"fileLabel": "Fájl:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "További mappák hozzáadása",
 		"multipleItemsSelected": "{{firstName}} és még {{count}}",
 		"removeFromSelection": "Eltávolítás a kijelölésből",
+		"itemCount": "{{count}} elem",
+		"calculatingSize": "Méret számítása…",
+		"sizeUnavailable": "A méret nem elérhető",
+		"reviewFiles": "Fájlok áttekintése",
+		"searchFiles": "Fájlok keresése",
+		"noMatches": "Nincs a keresésnek megfelelő fájl.",
+		"sortLabel": "Rendezés",
+		"sortAdded": "Hozzáadás sorrendje",
+		"sortName": "Név",
+		"sortSize": "Legnagyobb elöl",
+		"removedItem": "{{name}} eltávolítva",
+		"removeItem": "{{name}} eltávolítása",
+		"selectionCleared": "Kijelölés törölve",
+		"removeAll": "Összes eltávolítása",
+		"addMore": "További hozzáadása",
+		"categories": {
+			"folders": "Mappák",
+			"photos": "Fotók",
+			"videos": "Videók",
+			"audio": "Hang",
+			"documents": "Dokumentumok",
+			"archives": "Archívumok",
+			"other": "Egyéb"
+		},
 		"copyToClipboard": "Vágólapra másolás",
 		"description": "Leírás (opcionális)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "Párosíts eszközöket a Beállításokban, majd térj vissza ide link nélküli küldéshez.",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "Még nincs párosított eszköz",
-				"hint": "Válassz eszközt - az átvitel elfogadáskor indul.",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "Eszközök párosítása a Beállításokban",
 				"nodeUnavailable": "Az eszközre küldés jelenleg nem elérhető. A másik lapon továbbra is használhatod az egyszeri átvitelt.",
 				"searchNoResults": "Egy párosított eszköz sem felel meg a keresésnek.",
 				"searchPlaceholder": "Párosított eszközök keresése",
-				"title": "Küldés párosított eszközre"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "Küldés párosított eszközre",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "Bárki, aki rendelkezik ezzel a linkkel, fogadhatja a fájljaidat.",
 				"transferInProgress": "Átvitel folyamatban - nyisd meg az egyszeri átvitelt a részletekért.",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}} {{count}} fájlt szeretne küldeni neked ({{size}}). Fogadd el a letöltés indításához.",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} {{count}} fájlt szeretne küldeni neked. Fogadd el a letöltés indításához.",
 		"receiveFromPairedTitle": "Bejövő fájl párosított eszközről",
-		"saveLocation": "Mentési hely:"
+		"saveLocation": "Mentési hely:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "Átvitel állapota",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "Téma és nyelv",
 			"general": "Általános",
-			"relay": "Relay",
 			"network": "Hálózat",
 			"notification": "Értesítések",
-			"devices": "Eszközök"
+			"devices": "Eszközök",
+			"infra": "Infra"
 		},
 		"theme": {
 			"description": "Válassza ki a kívánt témát",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "Intéző helyi menü",
-					"description": "„Küldés az AltSendme-val” hozzáadása a Windows Intéző helyi menüjéhez"
+					"description": "„Küldés az DashBeam-val” hozzáadása a Windows Intéző helyi menüjéhez"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "Relay szerverek",
-				"description": "Szabályozza, mely iroh relay szervereket használja az AltSendme NAT átjáráshoz és titkosított tartalék kapcsolatokhoz.",
+				"description": "Szabályozza, mely iroh relay szervereket használja az DashBeam NAT átjáráshoz és titkosított tartalék kapcsolatokhoz.",
 				"modeDefault": "Automatikus (nyilvános relay)",
 				"modeDefaultDesc": "Az alapértelmezett nyilvános iroh relay-ket használja. A legtöbb felhasználónak ideális.",
 				"modeCustom": "Egyéni (self-hosted)",
-				"modeCustomDesc": "Saját relay szerverek használata. Lásd deploy/relay a projekt tárolóban.",
+				"modeCustomDesc": "Saját relay szerverek használata. Lásd",
 				"modeDisabled": "Letiltva",
 				"modeDisabledDesc": "Ne használjon relay-t. Csak közvetlen kapcsolatok; szigorú NAT mögött sikertelen lehet.",
 				"urlsLabel": "Relay URL-ek",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "Egyéni relay-eket használ?",
 				"confirmCustomDescription": "Úgy döntött, hogy saját, önállóan üzemeltetett relay-eket használ. Ha az egyéni relay-ei nem elérhetők, az átvitelek automatikusan visszaállnak a nyilvános relay-ekre, és értesítést kap. A relay-ek csak abban segítenek, hogy az eszközei nehéz hálózati körülmények között is kapcsolódjanak, és az átvitelei mindig végpontok közötti titkosítással védettek maradnak.",
 				"confirmContinue": "Folytatás",
-				"confirmCustomDescriptionWithPolicy": "Saját, self-hosted relay használatát választottad. Ha elérhetetlenek, az AltSendme a Relay beállításokban kiválasztott tartalék szabályzatot követi. A relay csak a nehéz hálózati körülmények közötti kapcsolódásban segít, az átvitelek mindig end-to-end titkosítottak maradnak.",
+				"confirmCustomDescriptionWithPolicy": "Saját, self-hosted relay használatát választottad. Ha elérhetetlenek, az DashBeam a Relay beállításokban kiválasztott tartalék szabályzatot követi. A relay csak a nehéz hálózati körülmények közötti kapcsolódásban segít, az átvitelek mindig end-to-end titkosítottak maradnak.",
 				"fallbackDescription": "Válaszd ki, mi történjen, ha az egyéni relay elérhetetlen.",
 				"fallbackLabel": "Tartalék szabályzat",
 				"fallbackPublic": "Szükség esetén nyilvános relay használata",
 				"fallbackPublicDesc": "Váltás nyilvános iroh relay-kre, ha az egyéni relay-k elérhetetlenek.",
 				"fallbackStrict": "Maradj az egyéni relay-knél",
-				"fallbackStrictDesc": "Az átvitel meghiúsul a nyilvános relay-kre váltás helyett. Privát környezetekhez ideális."
+				"fallbackStrictDesc": "Az átvitel meghiúsul a nyilvános relay-kre váltás helyett. Privát környezetekhez ideális.",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "Discovery szerver",
+				"description": "Szabályozza, hogyan találják meg egymást az eszközök nyilvános kulcs (pkarr) alapján. A relay-től független, csak az endpoint felfedezését érinti.",
+				"modeDefault": "Automatikus (nyilvános discovery)",
+				"modeDefaultDesc": "Az iroh alapértelmezett nyilvános discovery szervereit használja. A legtöbb felhasználónak ideális.",
+				"modeCustom": "Egyéni (self-hosted)",
+				"modeCustomDesc": "Eszközcímek közzététele és feloldása saját pkarr szerveren HTTPS-en. Lásd",
+				"docsLink": "infra/dns",
+				"urlLabel": "Discovery (pkarr) URL",
+				"urlDescription": "A discovery szerver HTTPS pkarr végpontja, pl. https://dns.example.com/pkarr.",
+				"urlInvalidHint": "Adjon meg érvényes HTTPS URL-t",
+				"urlVerified": "Ellenőrizve",
+				"dnsOriginLabel": "DNS origin (opcionális)",
+				"dnsOriginDescription": "Gazdagépnév valódi DNS-feloldáshoz (DnsAddressLookup), pl. example.com. Hiteles DNS kell a 53-as porton és NS-delegálás a szerveren. Hagyd üresen a csak HTTPS-feloldáshoz.",
+				"dnsOriginInvalidHint": "Adj meg egy gazdagépnevet, pl. example.com, vagy hagyd üresen",
+				"privacyNote": "Teljesen privát beállításhoz állítsd be ugyanazt a discovery URL-t (és ugyanazt a DNS origint, ha meg van adva) a küldő és fogadó eszközön.",
+				"testConnection": "Kapcsolat tesztelése",
+				"verifySuccess": "Discovery kapcsolat OK",
+				"verifySuccessDesc": "{{url}}\nsikeresen ellenőrizve ({{latency}} ms).",
+				"verifySuccessDescGeneric": "Sikeresen közzétéve a konfigurált discovery szerveren.",
+				"verifyFailed": "Discovery kapcsolat sikertelen",
+				"confirmCustomTitle": "Egyéni discovery használata?",
+				"confirmCustomDescription": "Egyedi, saját üzemeltetésű discovery szervert választottál. A küldőnek és a fogadónak ugyanazt a discovery URL-t (és ugyanazt a DNS origint, ha meg van adva) kell használnia, hogy az eszközök nyilvános kulcs alapján megtalálják egymást. A discovery csak az végpontok megtalálását segíti; az átvitelek végpontok közötti titkosítással maradnak.",
+				"confirmContinue": "Folytatás"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "Ez az eszköz",
 			"thisDeviceHint": "A párosított eszközök számára megjelenő név. Az operációs rendszer és az eszköztípus automatikusan felismerésre kerül.",
 			"title": "Párosított eszközök",
-			"unpairedHint": "Ez az eszköz megszüntette a párosítást. Távolítsd el a listádról."
+			"unpairedHint": "Ez az eszköz megszüntette a párosítást. Távolítsd el a listádról.",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

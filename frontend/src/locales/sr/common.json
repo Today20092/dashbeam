@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "Пошаљи",
 	"webPreview": {
 		"banner": "Režim pregleda - prenos datoteka zahteva desktop aplikaciju.",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "Desktop aplikacija i linkovi projekta",
 		"notice": "Web verzija ne podržava direktne veze - saobraćaj ide kroz šifrovane javne relay servere, a brzine su ograničene. Tvoje datoteke ipak ostaju šifrovane. Koristi desktop/CLI aplikaciju ili prilagođene relay servere za bolje iskustvo.",
-		"platforms": "AltSendme je dostupan kao desktop, Android, CLI i web.",
+		"platforms": "DashBeam je dostupan kao desktop, Android, CLI i web.",
 		"website": "Veb sajt"
 	},
 	"receive": "Прими",
@@ -39,7 +39,7 @@
 		"startSharing": "Започни дељење",
 		"startingShare": "Започињем дељење...",
 		"stopSharing": "Прекини дељење",
-		"shareThisTicket": "Подели ову карту:",
+		"shareThisTicket": "Једнократна карта за дељење",
 		"sendThisTicket": "Пошаљи ову карту особи која жели да прими твоју датотеку",
 		"keepAppOpen": "Држи апликацију отвореном док други преузимају твоје датотеке",
 		"fileLabel": "Датотека:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "Додај још фолдера",
 		"multipleItemsSelected": "{{firstName}} и још {{count}}",
 		"removeFromSelection": "Уклони из избора",
+		"itemCount": "Stavke: {{count}}",
+		"calculatingSize": "Računanje veličine…",
+		"sizeUnavailable": "Veličina nije dostupna",
+		"reviewFiles": "Pregledaj datoteke",
+		"searchFiles": "Pretraži datoteke",
+		"noMatches": "Nijedna datoteka ne odgovara pretrazi.",
+		"sortLabel": "Sortiraj po",
+		"sortAdded": "Redosled dodavanja",
+		"sortName": "Naziv",
+		"sortSize": "Prvo najveće",
+		"removedItem": "Uklonjeno: {{name}}",
+		"removeItem": "Ukloni {{name}}",
+		"selectionCleared": "Izbor je obrisan",
+		"removeAll": "Ukloni sve",
+		"addMore": "Dodaj još",
+		"categories": {
+			"folders": "Fascikle",
+			"photos": "Fotografije",
+			"videos": "Video snimci",
+			"audio": "Zvuk",
+			"documents": "Dokumenti",
+			"archives": "Arhive",
+			"other": "Ostalo"
+		},
 		"copyToClipboard": "Копирај у клипборд",
 		"description": "Опис (опционо)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "Upari uređaje u Podešavanjima, pa se vrati ovde da šalješ bez linka.",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "Još nema uparenih uređaja",
-				"hint": "Izaberi uređaj - prenos počinje kada prihvate.",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "Upari uređaje u Podešavanjima",
 				"nodeUnavailable": "Slanje na uređaj trenutno nije dostupno. I dalje možeš koristiti jednokratni prenos sa druge kartice.",
 				"searchNoResults": "Nijedan upareni uređaj ne odgovara pretrazi.",
 				"searchPlaceholder": "Pretraži uparene uređaje",
-				"title": "Pošalji na upareni uređaj"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "Pošalji na upareni uređaj",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "Svako sa ovim linkom može da primi tvoje datoteke.",
 				"transferInProgress": "Prenos u toku - otvori jednokratni prenos za detalje.",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}} želi da ti pošalje {{count}} datoteku/e ({{size}}). Prihvati da započneš preuzimanje.",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} želi da ti pošalje {{count}} datoteku/e. Prihvati da započneš preuzimanje.",
 		"receiveFromPairedTitle": "Dolazna datoteka sa uparenog uređaja",
-		"saveLocation": "Lokacija čuvanja:"
+		"saveLocation": "Lokacija čuvanja:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "Напредак преноса",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "Тема и језик",
 			"general": "Опште",
-			"relay": "Relay",
 			"network": "Мрежа",
 			"notification": "Обавештења",
-			"devices": "Uređaji"
+			"devices": "Uređaji",
+			"infra": "Infra"
 		},
 		"theme": {
 			"description": "Изаберите жељену тему",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "Контекстуални мени истраживача",
-					"description": "Додај „Пошаљи путем AltSendme” у контекстуални мени Windows истраживача"
+					"description": "Додај „Пошаљи путем DashBeam” у контекстуални мени Windows истраживача"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "Relay serveri",
-				"description": "Kontrolišite koje iroh relay servere AltSendme koristi za NAT traversal i šifrovane rezervne veze.",
+				"description": "Kontrolišite koje iroh relay servere DashBeam koristi za NAT traversal i šifrovane rezervne veze.",
 				"modeDefault": "Automatski (javni relay)",
 				"modeDefaultDesc": "Koristi podrazumevane javne iroh relay servere. Najbolje za većinu korisnika.",
 				"modeCustom": "Prilagođeno (self-hosted)",
-				"modeCustomDesc": "Koristite sopstvene relay servere. Pogledajte deploy/relay u repozitorijumu projekta.",
+				"modeCustomDesc": "Koristite sopstvene relay servere. Pogledajte",
 				"modeDisabled": "Onemogućeno",
 				"modeDisabledDesc": "Ne koristite relay. Samo direktne veze; može da ne uspe iza strogog NAT-a.",
 				"urlsLabel": "Relay URL adrese",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "Koristiti prilagođene relay servere?",
 				"confirmCustomDescription": "Odabrali ste da koristite sopstvene relay servere koje sami hostujete. Ako vaši prilagođeni relay serveri nisu dostupni, prenosi će se automatski vratiti na javne relay servere i bićete obavešteni. Relay serveri samo pomažu vašim uređajima da se povežu u teškim mrežnim uslovima, a vaši prenosi uvek ostaju end-to-end šifrovani.",
 				"confirmContinue": "Nastavi",
-				"confirmCustomDescriptionWithPolicy": "Izabrao si korišćenje sopstvenih self-hosted relay servera. Ako nisu dostupni, AltSendme će pratiti rezervnu politiku iz Relay podešavanja. Relay serveri samo pomažu uređajima da se povežu u teškim mrežnim uslovima, a tvoji prenosi uvek ostaju end-to-end šifrovani.",
+				"confirmCustomDescriptionWithPolicy": "Izabrao si korišćenje sopstvenih self-hosted relay servera. Ako nisu dostupni, DashBeam će pratiti rezervnu politiku iz Relay podešavanja. Relay serveri samo pomažu uređajima da se povežu u teškim mrežnim uslovima, a tvoji prenosi uvek ostaju end-to-end šifrovani.",
 				"fallbackDescription": "Izaberi šta se dešava kada tvoj prilagođeni relay nije dostupan.",
 				"fallbackLabel": "Rezervna politika",
 				"fallbackPublic": "Koristi javne relay servere po potrebi",
 				"fallbackPublicDesc": "Prebaci se na javne iroh relay servere kada prilagođeni relay nisu dostupni.",
 				"fallbackStrict": "Ostani na prilagođenim relay serverima",
-				"fallbackStrictDesc": "Prenos ne uspe umesto prebacivanja na javne relay servere. Najbolje za privatna okruženja."
+				"fallbackStrictDesc": "Prenos ne uspe umesto prebacivanja na javne relay servere. Najbolje za privatna okruženja.",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "Discovery server",
+				"description": "Kontroliše kako uređaji pronalaze jedni druge preko javnog ključa (pkarr). Odvojeno je od relay-a i utiče samo na otkrivanje endpoint-a.",
+				"modeDefault": "Automatski (javno discovery)",
+				"modeDefaultDesc": "Koristi podrazumevane javne discovery servere iroh. Najbolje za većinu korisnika.",
+				"modeCustom": "Prilagođeno (self-hosted)",
+				"modeCustomDesc": "Objavljujte i razrešavajte adrese uređaja preko sopstvenog pkarr servera preko HTTPS. Pogledajte",
+				"docsLink": "infra/dns",
+				"urlLabel": "Discovery (pkarr) URL",
+				"urlDescription": "HTTPS pkarr krajnja tačka vašeg discovery servera, npr. https://dns.example.com/pkarr.",
+				"urlInvalidHint": "Unesite važeći HTTPS URL",
+				"urlVerified": "Provereno",
+				"dnsOriginLabel": "DNS origin (opciono)",
+				"dnsOriginDescription": "Ime hosta za pravo DNS razrešavanje (DnsAddressLookup), npr. example.com. Zahteva autoritativni DNS na portu 53 i NS delegaciju na serveru. Ostavi prazno za razrešavanje samo preko HTTPS.",
+				"dnsOriginInvalidHint": "Unesi ime hosta kao example.com, ili ostavi prazno",
+				"privacyNote": "Za potpuno privatno okruženje podesi isti discovery URL (i isti DNS origin, ako je postavljen) na uređajima pošiljaoca i primaoca.",
+				"testConnection": "Testiraj vezu",
+				"verifySuccess": "Discovery veza OK",
+				"verifySuccessDesc": "{{url}}\nuspešno provereno ({{latency}} ms).",
+				"verifySuccessDescGeneric": "Uspešno objavljeno na konfigurisanom discovery serveru.",
+				"verifyFailed": "Discovery veza nije uspela",
+				"confirmCustomTitle": "Koristiti prilagođeno discovery?",
+				"confirmCustomDescription": "Izabrao/la si prilagođeni self-hosted discovery server. Pošiljalac i primalac moraju koristiti isti discovery URL (i isti DNS origin, ako je postavljen) da bi uređaji pronašli jedni druge preko javnog ključa. Discovery samo pomaže u pronalaženju endpoint-a; prenosi ostaju end-to-end šifrovani.",
+				"confirmContinue": "Nastavi"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "Ovaj uređaj",
 			"thisDeviceHint": "Naziv prikazan uređajima sa kojima se uparuješ. OS i tip uređaja se automatski detektuju.",
 			"title": "Upareni uređaji",
-			"unpairedHint": "Ovaj uređaj je uklonio uparivanje. Ukloni ga sa svoje liste."
+			"unpairedHint": "Ovaj uređaj je uklonio uparivanje. Ukloni ga sa svoje liste.",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

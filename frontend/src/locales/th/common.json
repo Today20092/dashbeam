@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "ส่ง",
 	"webPreview": {
 		"banner": "โหมดตัวอย่าง - การถ่ายโอนไฟล์ต้องใช้แอปเดสก์ท็อป",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "รับแอปเดสก์ท็อปและลิงก์โครงการ",
 		"notice": "เวอร์ชันเว็บไม่รองรับการเชื่อมต่อโดยตรง - ทราฟฟิกจะถูกส่งผ่าน relay สาธารณะที่เข้ารหัสและความเร็วถูกจำกัด ไฟล์ของคุณยังคงเข้ารหัสในทุกกรณี ใช้แอปเดสก์ท็อป/CLI หรือ relay แบบกำหนดเองเพื่อประสบการณ์ที่ดีกว่า",
-		"platforms": "AltSendme มีให้ใช้งานบนเดสก์ท็อป Android CLI และเว็บ",
+		"platforms": "DashBeam มีให้ใช้งานบนเดสก์ท็อป Android CLI และเว็บ",
 		"website": "เว็บไซต์"
 	},
 	"receive": "รับ",
@@ -39,7 +39,7 @@
 		"startSharing": "เริ่มแชร์",
 		"startingShare": "กำลังเริ่มแชร์...",
 		"stopSharing": "หยุดแชร์",
-		"shareThisTicket": "แชร์ตั๋วนี้:",
+		"shareThisTicket": "ตั๋วแชร์แบบใช้ครั้งเดียว",
 		"sendThisTicket": "ส่งตั๋วนี้ให้กับคนที่ต้องการรับไฟล์ของคุณ",
 		"keepAppOpen": "เปิดแอปนี้ไว้ขณะที่คนอื่นกำลังดาวน์โหลดไฟล์ของคุณ",
 		"fileLabel": "ไฟล์:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "เพิ่มโฟลเดอร์",
 		"multipleItemsSelected": "{{firstName}} และอีก {{count}} รายการ",
 		"removeFromSelection": "ลบออกจากการเลือก",
+		"itemCount": "{{count}} รายการ",
+		"calculatingSize": "กำลังคำนวณขนาด…",
+		"sizeUnavailable": "ไม่ทราบขนาด",
+		"reviewFiles": "ตรวจดูไฟล์",
+		"searchFiles": "ค้นหาไฟล์",
+		"noMatches": "ไม่มีไฟล์ที่ตรงกับการค้นหา",
+		"sortLabel": "เรียงตาม",
+		"sortAdded": "ลำดับที่เพิ่ม",
+		"sortName": "ชื่อ",
+		"sortSize": "ใหญ่สุดก่อน",
+		"removedItem": "นำ {{name}} ออกแล้ว",
+		"removeItem": "นำ {{name}} ออก",
+		"selectionCleared": "ล้างการเลือกแล้ว",
+		"removeAll": "นำออกทั้งหมด",
+		"addMore": "เพิ่มอีก",
+		"categories": {
+			"folders": "โฟลเดอร์",
+			"photos": "รูปภาพ",
+			"videos": "วิดีโอ",
+			"audio": "เสียง",
+			"documents": "เอกสาร",
+			"archives": "ไฟล์บีบอัด",
+			"other": "อื่นๆ"
+		},
 		"copyToClipboard": "คัดลอกไปยังคลิปบอร์ด",
 		"description": "คำอธิบาย (ไม่บังคับ)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "จับคู่อุปกรณ์ในการตั้งค่า แล้วกลับมาที่นี่เพื่อส่งโดยไม่ต้องใช้ลิงก์",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "ยังไม่มีอุปกรณ์ที่จับคู่",
-				"hint": "เลือกอุปกรณ์ - การถ่ายโอนจะเริ่มเมื่อพวกเขายอมรับ",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "จับคู่อุปกรณ์ในการตั้งค่า",
 				"nodeUnavailable": "การส่งผ่านอุปกรณ์ไม่พร้อมใช้งานในขณะนี้ คุณยังสามารถใช้การถ่ายโอนครั้งเดียวจากแท็บอื่นได้",
 				"searchNoResults": "ไม่มีอุปกรณ์ที่จับคู่ตรงกับการค้นหาของคุณ",
 				"searchPlaceholder": "ค้นหาอุปกรณ์ที่จับคู่",
-				"title": "ส่งไปยังอุปกรณ์ที่จับคู่แล้ว"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "ส่งไปยังอุปกรณ์ที่จับคู่แล้ว",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "ใครก็ตามที่มีลิงก์นี้สามารถรับไฟล์ของคุณได้",
 				"transferInProgress": "กำลังถ่ายโอน - เปิดการถ่ายโอนครั้งเดียวเพื่อดูรายละเอียด",
@@ -127,7 +154,7 @@
 		"noFolderSelected": "ยังไม่ได้เลือกโฟลเดอร์",
 		"conflictsMore": "... และอีก {{count}} รายการ",
 		"pasteTicket": "วางตั๋วที่นี่:",
-		"ticketPlaceholder": "ตั๋วรับ AltSendme...",
+		"ticketPlaceholder": "ตั๋วรับ DashBeam...",
 		"howToReceive": "วิธีรับไฟล์",
 		"instruction1": "ผู้ส่งต้องออนไลน์และกำลังแชร์ไฟล์",
 		"instruction2": "รับตั๋วจากผู้ส่ง",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}} ต้องการส่ง {{count}} ไฟล์ ({{size}}) ให้คุณ ยอมรับเพื่อเริ่มดาวน์โหลด",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} ต้องการส่ง {{count}} ไฟล์ให้คุณ ยอมรับเพื่อเริ่มดาวน์โหลด",
 		"receiveFromPairedTitle": "ไฟล์จากอุปกรณ์ที่จับคู่แล้ว",
-		"saveLocation": "ตำแหน่งบันทึก:"
+		"saveLocation": "ตำแหน่งบันทึก:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "ความคืบหน้าการส่ง",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "ธีมและภาษา",
 			"general": "ทั่วไป",
-			"relay": "Relay",
 			"network": "เครือข่าย",
 			"notification": "การแจ้งเตือน",
-			"devices": "อุปกรณ์"
+			"devices": "อุปกรณ์",
+			"infra": "Infra"
 		},
 		"theme": {
 			"description": "เลือกธีมที่คุณต้องการ",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "เมนูคลิกขวาของ Explorer",
-					"description": "เพิ่ม «ส่งด้วย AltSendme» ในเมนูคลิกขวาของ Windows Explorer"
+					"description": "เพิ่ม «ส่งด้วย DashBeam» ในเมนูคลิกขวาของ Windows Explorer"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "เซิร์ฟเวอร์ relay",
-				"description": "ควบคุมเซิร์ฟเวอร์ relay iroh ที่ AltSendme ใช้สำหรับ NAT traversal และการเชื่อมต่อสำรองที่เข้ารหัส",
+				"description": "ควบคุมเซิร์ฟเวอร์ relay iroh ที่ DashBeam ใช้สำหรับ NAT traversal และการเชื่อมต่อสำรองที่เข้ารหัส",
 				"modeDefault": "อัตโนมัติ (relay สาธารณะ)",
 				"modeDefaultDesc": "ใช้ relay สาธารณะ iroh เริ่มต้น เหมาะสำหรับผู้ใช้ส่วนใหญ่",
 				"modeCustom": "กำหนดเอง (self-hosted)",
-				"modeCustomDesc": "ใช้เซิร์ฟเวอร์ relay ของคุณเอง ดู deploy/relay ใน repo โปรเจกต์",
+				"modeCustomDesc": "ใช้เซิร์ฟเวอร์ relay ของคุณเอง ดู",
 				"modeDisabled": "ปิดใช้งาน",
 				"modeDisabledDesc": "ไม่ใช้ relay เชื่อมต่อโดยตรงเท่านั้น อาจล้มเหลวเมื่อ NAT เข้มงวด",
 				"urlsLabel": "URL relay",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "ใช้ relay ที่กำหนดเองหรือไม่?",
 				"confirmCustomDescription": "คุณเลือกที่จะใช้ relay ที่โฮสต์เองแบบกำหนดเอง หาก relay ที่กำหนดเองของคุณไม่สามารถเข้าถึงได้ การถ่ายโอนจะกลับไปใช้ relay สาธารณะโดยอัตโนมัติและคุณจะได้รับการแจ้งเตือน relay ช่วยให้อุปกรณ์ของคุณเชื่อมต่อในสภาพเครือข่ายที่ยากลำบากเท่านั้น และการถ่ายโอนของคุณยังคงเข้ารหัสแบบ end-to-end เสมอ",
 				"confirmContinue": "ดำเนินการต่อ",
-				"confirmCustomDescriptionWithPolicy": "คุณเลือกใช้ relay แบบกำหนดเองที่โฮสต์เอง หากไม่สามารถเชื่อมต่อได้ AltSendme จะปฏิบัติตามนโยบายสำรองที่เลือกในการตั้งค่า Relay relay ช่วยให้อุปกรณ์เชื่อมต่อกันในสภาวะเครือข่ายที่ยากลำบากเท่านั้น และการถ่ายโอนของคุณยังคงเข้ารหัสแบบ end-to-end เสมอ",
+				"confirmCustomDescriptionWithPolicy": "คุณเลือกใช้ relay แบบกำหนดเองที่โฮสต์เอง หากไม่สามารถเชื่อมต่อได้ DashBeam จะปฏิบัติตามนโยบายสำรองที่เลือกในการตั้งค่า Relay relay ช่วยให้อุปกรณ์เชื่อมต่อกันในสภาวะเครือข่ายที่ยากลำบากเท่านั้น และการถ่ายโอนของคุณยังคงเข้ารหัสแบบ end-to-end เสมอ",
 				"fallbackDescription": "เลือกสิ่งที่จะเกิดขึ้นเมื่อ relay แบบกำหนดเองไม่สามารถเชื่อมต่อได้",
 				"fallbackLabel": "นโยบายสำรอง",
 				"fallbackPublic": "ใช้ relay สาธารณะหากจำเป็น",
 				"fallbackPublicDesc": "สลับไปใช้ relay สาธารณะของ iroh เมื่อ relay แบบกำหนดเองไม่สามารถเชื่อมต่อได้",
 				"fallbackStrict": "ใช้ relay แบบกำหนดเองเท่านั้น",
-				"fallbackStrictDesc": "ทำให้การถ่ายโอนล้มเหลวแทนการสลับไปใช้ relay สาธารณะ เหมาะสำหรับการตั้งค่าส่วนตัว"
+				"fallbackStrictDesc": "ทำให้การถ่ายโอนล้มเหลวแทนการสลับไปใช้ relay สาธารณะ เหมาะสำหรับการตั้งค่าส่วนตัว",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "เซิร์ฟเวอร์ค้นหาอุปกรณ์",
+				"description": "ควบคุมวิธีที่อุปกรณ์ค้นหาซึ่งกันและกันด้วยคีย์สาธารณะ (pkarr) แยกจากรีเลย์และมีผลเฉพาะการค้นหาเอนด์พอยต์",
+				"modeDefault": "อัตโนมัติ (การค้นหาสาธารณะ)",
+				"modeDefaultDesc": "ใช้เซิร์ฟเวอร์ค้นหาสาธารณะเริ่มต้นของ iroh เหมาะกับผู้ใช้ส่วนใหญ่",
+				"modeCustom": "กำหนดเอง (โฮสต์เอง)",
+				"modeCustomDesc": "เผยแพร่และ resolve ที่อยู่ของอุปกรณ์ผ่านเซิร์ฟเวอร์ pkarr ของคุณเองทาง HTTPS ดู",
+				"docsLink": "infra/dns",
+				"urlLabel": "URL การค้นหา (pkarr)",
+				"urlDescription": "เอนด์พอยต์ HTTPS pkarr ของเซิร์ฟเวอร์ค้นหา เช่น https://dns.example.com/pkarr",
+				"urlInvalidHint": "ป้อน URL HTTPS ที่ถูกต้อง",
+				"urlVerified": "ยืนยันแล้ว",
+				"dnsOriginLabel": "ต้นทาง DNS (ไม่บังคับ)",
+				"dnsOriginDescription": "ชื่อโฮสต์สำหรับการแก้ชื่อ DNS จริง (DnsAddressLookup) เช่น example.com ต้องมี DNS แบบ authoritative บนพอร์ต 53 และการมอบหมาย NS บนเซิร์ฟเวอร์ เว้นว่างไว้หากใช้การแก้ชื่อผ่าน HTTPS เท่านั้น",
+				"dnsOriginInvalidHint": "ใส่ชื่อโฮสต์เช่น example.com หรือเว้นว่างไว้",
+				"privacyNote": "สำหรับการตั้งค่าแบบส่วนตัวอย่างเต็มที่ ให้กำหนด URL การค้นหาเดียวกัน (และต้นทาง DNS เดียวกันหากตั้งไว้) บนทั้งอุปกรณ์ผู้ส่งและผู้รับ",
+				"testConnection": "ทดสอบการเชื่อมต่อ",
+				"verifySuccess": "การเชื่อมต่อการค้นหา OK",
+				"verifySuccessDesc": "{{url}}\nยืนยันสำเร็จ ({{latency}} ms)",
+				"verifySuccessDescGeneric": "เผยแพร่ไปยังเซิร์ฟเวอร์ค้นหาที่กำหนดค่าไว้สำเร็จ",
+				"verifyFailed": "การเชื่อมต่อการค้นหาล้มเหลว",
+				"confirmCustomTitle": "ใช้การค้นหาแบบกำหนดเองหรือไม่?",
+				"confirmCustomDescription": "คุณเลือกเซิร์ฟเวอร์ค้นหาแบบโฮสต์เองแบบกำหนดเอง ผู้ส่งและผู้รับต้องใช้ URL การค้นหาเดียวกัน (และต้นทาง DNS เดียวกันหากตั้งไว้) เพื่อให้อุปกรณ์ค้นหากันด้วยคีย์สาธารณะ การค้นหาช่วยเพียงระบุตำแหน่งปลายทาง การถ่ายโอนยังคงเข้ารหัสแบบต้นทางถึงปลายทางเสมอ",
+				"confirmContinue": "ดำเนินการต่อ"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "อุปกรณ์นี้",
 			"thisDeviceHint": "ชื่อที่แสดงต่ออุปกรณ์ที่คุณจับคู่ด้วย ระบบปฏิบัติการและประเภทอุปกรณ์จะตรวจจับโดยอัตโนมัติ",
 			"title": "อุปกรณ์ที่จับคู่แล้ว",
-			"unpairedHint": "อุปกรณ์นี้ยกเลิกการจับคู่แล้ว ลบออกจากรายการของคุณ"
+			"unpairedHint": "อุปกรณ์นี้ยกเลิกการจับคู่แล้ว ลบออกจากรายการของคุณ",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

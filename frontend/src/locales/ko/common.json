@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "보내기",
 	"webPreview": {
 		"banner": "미리보기 모드 - 파일 전송에는 데스크톱 앱이 필요합니다.",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "데스크톱 앱 및 프로젝트 링크",
 		"notice": "웹 버전은 직접 연결을 지원하지 않습니다 - 트래픽은 암호화된 공용 릴레이를 경유하며 속도가 제한됩니다. 어느 경우든 파일은 암호화된 상태로 유지됩니다. 더 나은 경험을 위해 데스크톱/CLI 앱 또는 사용자 지정 릴레이를 사용하세요.",
-		"platforms": "AltSendme는 데스크톱, Android, CLI, 웹으로 제공됩니다.",
+		"platforms": "DashBeam는 데스크톱, Android, CLI, 웹으로 제공됩니다.",
 		"website": "웹사이트"
 	},
 	"receive": "받기",
@@ -39,7 +39,7 @@
 		"startSharing": "공유 시작",
 		"startingShare": "공유 시작 중...",
 		"stopSharing": "공유 중지",
-		"shareThisTicket": "이 티켓 공유:",
+		"shareThisTicket": "일회용 공유 티켓",
 		"sendThisTicket": "파일을 받고 싶은 사람에게 이 티켓을 보내주세요",
 		"keepAppOpen": "다른 사람이 파일을 다운로드하는 동안 이 앱을 열어두세요",
 		"fileLabel": "파일:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "폴더 더 추가",
 		"multipleItemsSelected": "{{firstName}} 외 {{count}}개",
 		"removeFromSelection": "선택에서 제거",
+		"itemCount": "항목 {{count}}개",
+		"calculatingSize": "크기 계산 중…",
+		"sizeUnavailable": "크기를 알 수 없음",
+		"reviewFiles": "파일 확인",
+		"searchFiles": "파일 검색",
+		"noMatches": "검색과 일치하는 파일이 없습니다.",
+		"sortLabel": "정렬 기준",
+		"sortAdded": "추가한 순서",
+		"sortName": "이름",
+		"sortSize": "큰 파일 먼저",
+		"removedItem": "{{name}} 제거됨",
+		"removeItem": "{{name}} 제거",
+		"selectionCleared": "선택 해제됨",
+		"removeAll": "모두 제거",
+		"addMore": "더 추가",
+		"categories": {
+			"folders": "폴더",
+			"photos": "사진",
+			"videos": "동영상",
+			"audio": "오디오",
+			"documents": "문서",
+			"archives": "압축 파일",
+			"other": "기타"
+		},
 		"copyToClipboard": "클립보드에 복사",
 		"description": "설명(선택)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "설정에서 기기를 페어링한 후 여기로 돌아와 링크 없이 보내세요.",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "아직 페어링된 기기가 없습니다",
-				"hint": "기기를 선택하세요 - 상대방이 수락하면 전송이 시작됩니다.",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "설정에서 기기 페어링",
 				"nodeUnavailable": "지금은 기기 전송을 사용할 수 없습니다. 다른 탭의 일회성 전송은 계속 사용할 수 있습니다.",
 				"searchNoResults": "검색어와 일치하는 페어링된 기기가 없습니다.",
 				"searchPlaceholder": "페어링된 기기 검색",
-				"title": "페어링된 기기로 보내기"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "페어링된 기기로 보내기",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "이 링크를 아는 사람은 누구나 파일을 받을 수 있습니다.",
 				"transferInProgress": "전송 진행 중 - 자세한 내용은 일회성 전송 탭을 여세요.",
@@ -127,7 +154,7 @@
 		"noFolderSelected": "선택된 폴더 없음",
 		"conflictsMore": "... 외 {{count}}개",
 		"pasteTicket": "티켓을 여기에 붙여넣기:",
-		"ticketPlaceholder": "AltSendme 수신 티켓...",
+		"ticketPlaceholder": "DashBeam 수신 티켓...",
 		"howToReceive": "파일 받는 방법",
 		"instruction1": "보낸 사람이 온라인 상태이고 파일을 공유하고 있어야 합니다",
 		"instruction2": "보낸 사람으로부터 티켓 받기",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}}님이 {{count}}개 파일({{size}})을내려고 합니다. 수락하면 다운로드가 시작됩니다.",
 		"receiveFromPairedDescriptionNoSize": "{{sender}}님이 {{count}}개 파일을내려고 합니다. 수락하면 다운로드가 시작됩니다.",
 		"receiveFromPairedTitle": "페어링된 기기에서 파일이 도착했습니다",
-		"saveLocation": "저장 위치:"
+		"saveLocation": "저장 위치:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "전송 진행률",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "테마 및 언어",
 			"general": "일반",
-			"relay": "릴레이",
 			"network": "네트워크",
 			"notification": "알림",
-			"devices": "기기"
+			"devices": "기기",
+			"infra": "인프라"
 		},
 		"theme": {
 			"description": "원하는 테마를 선택하세요",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "탐색기 바로 가기 메뉴",
-					"description": "Windows 탐색기의 오른쪽 클릭 메뉴에 «AltSendme로 보내기» 추가"
+					"description": "Windows 탐색기의 오른쪽 클릭 메뉴에 «DashBeam로 보내기» 추가"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "릴레이 서버",
-				"description": "AltSendme가 NAT 통과 및 암호화된 대체 연결에 사용하는 iroh 릴레이 서버를 제어합니다.",
+				"description": "DashBeam가 NAT 통과 및 암호화된 대체 연결에 사용하는 iroh 릴레이 서버를 제어합니다.",
 				"modeDefault": "자동(공개 릴레이)",
 				"modeDefaultDesc": "기본 공개 iroh 릴레이를 사용합니다. 대부분의 사용자에게 적합합니다.",
 				"modeCustom": "사용자 지정(자체 호스팅)",
-				"modeCustomDesc": "자체 릴레이 서버를 사용합니다. 프로젝트 저장소의 deploy/relay를 참조하세요.",
+				"modeCustomDesc": "자체 릴레이 서버를 사용합니다. 참조:",
 				"modeDisabled": "비활성화",
 				"modeDisabledDesc": "릴레이를 사용하지 않습니다. 직접 연결만; 엄격한 NAT에서는 실패할 수 있습니다.",
 				"urlsLabel": "릴레이 URL",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "사용자 지정 릴레이를 사용하시겠습니까?",
 				"confirmCustomDescription": "직접 호스팅하는 사용자 지정 릴레이를 사용하기로 선택했습니다. 사용자 지정 릴레이에 연결할 수 없는 경우 전송은 자동으로 공개 릴레이로 대체되며 알림을 받게 됩니다. 릴레이는 어려운 네트워크 환경에서 기기가 연결되도록 도와줄 뿐이며, 전송은 항상 종단 간 암호화된 상태로 유지됩니다.",
 				"confirmContinue": "계속",
-				"confirmCustomDescriptionWithPolicy": "사용자 지정 자체 호스팅 릴레이를 사용하도록 선택했습니다. 연결할 수 없으면 AltSendme는 릴레이 설정에서 선택한 대체 정책을 따릅니다. 릴레이는 어려운 네트워크 환경에서 기기 연결을 돕는 역할만 하며, 전송은 항상 종단 간 암호화됩니다.",
+				"confirmCustomDescriptionWithPolicy": "사용자 지정 자체 호스팅 릴레이를 사용하도록 선택했습니다. 연결할 수 없으면 DashBeam는 릴레이 설정에서 선택한 대체 정책을 따릅니다. 릴레이는 어려운 네트워크 환경에서 기기 연결을 돕는 역할만 하며, 전송은 항상 종단 간 암호화됩니다.",
 				"fallbackDescription": "사용자 지정 릴레이에 연결할 수 없을 때의 동작을 선택하세요.",
 				"fallbackLabel": "대체 정책",
 				"fallbackPublic": "필요 시 공용 릴레이 사용",
 				"fallbackPublicDesc": "사용자 지정 릴레이에 연결할 수 없으면 공용 iroh 릴레이로 대체합니다.",
 				"fallbackStrict": "사용자 지정 릴레이만 사용",
-				"fallbackStrictDesc": "공용 릴레이로 전환하지 않고 전송을 실패 처리합니다. 비공개 환경에 적합합니다."
+				"fallbackStrictDesc": "공용 릴레이로 전환하지 않고 전송을 실패 처리합니다. 비공개 환경에 적합합니다.",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "디스커버리 서버",
+				"description": "기기가 공개 키(pkarr)로 서로를 찾는 방식을 제어합니다. 릴레이와 별개이며 엔드포인트 디스커버리에만 영향을 줍니다.",
+				"modeDefault": "자동(공개 디스커버리)",
+				"modeDefaultDesc": "iroh의 기본 공개 디스커버리 서버를 사용합니다. 대부분의 사용자에게 적합합니다.",
+				"modeCustom": "사용자 지정(자체 호스팅)",
+				"modeCustomDesc": "자체 pkarr 서버를 통해 HTTPS로 기기 주소를 게시하고 확인합니다. 참조:",
+				"docsLink": "infra/dns",
+				"urlLabel": "디스커버리(pkarr) URL",
+				"urlDescription": "디스커버리 서버의 HTTPS pkarr 엔드포인트(예: https://dns.example.com/pkarr).",
+				"urlInvalidHint": "유효한 HTTPS URL을 입력하세요",
+				"urlVerified": "확인됨",
+				"dnsOriginLabel": "DNS 오리진(선택)",
+				"dnsOriginDescription": "실제 DNS 해석(DnsAddressLookup)용 호스트 이름(예: example.com). 서버에서 포트 53의 권한 DNS와 NS 위임이 필요합니다. HTTPS만으로 해석하려면 비워 두세요.",
+				"dnsOriginInvalidHint": "example.com 같은 호스트 이름을 입력하거나 비워 두세요",
+				"privacyNote": "완전히 비공개로 설정하려면 송신 및 수신 기기 모두에 동일한 디스커버리 URL(설정한 경우 동일한 DNS 오리진도)을 구성하세요.",
+				"testConnection": "연결 테스트",
+				"verifySuccess": "디스커버리 연결 OK",
+				"verifySuccessDesc": "{{url}}\n확인 성공({{latency}} ms).",
+				"verifySuccessDescGeneric": "구성된 디스커버리 서버에 성공적으로 게시되었습니다.",
+				"verifyFailed": "디스커버리 연결 실패",
+				"confirmCustomTitle": "사용자 지정 디스커버리를 사용하시겠습니까?",
+				"confirmCustomDescription": "사용자 지정 자체 호스팅 디스커버리 서버를 선택했습니다. 기기가 공개 키로 서로를 찾으려면 송신 및 수신 기기에 동일한 디스커버리 URL(설정한 경우 동일한 DNS 오리진도)이 필요합니다. 디스커버리는 엔드포인트 위치를 찾는 데만 도움이 되며, 전송은 항상 종단 간 암호화됩니다.",
+				"confirmContinue": "계속"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "이 기기",
 			"thisDeviceHint": "페어링 상대에게 표시되는 이름입니다. OS와 기기 유형은 자동으로 감지됩니다.",
 			"title": "페어링된 기기",
-			"unpairedHint": "이 기기가 페어링을 해제했습니다. 목록에서 제거하세요."
+			"unpairedHint": "이 기기가 페어링을 해제했습니다. 목록에서 제거하세요.",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

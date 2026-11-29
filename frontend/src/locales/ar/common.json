@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "إرسال",
 	"webPreview": {
 		"banner": "وضع المعاينة - تتطلب نقل الملفات تطبيق سطح المكتب.",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "احصل على تطبيق سطح المكتب وروابط المشروع",
 		"notice": "إصدار الويب لا يدعم الاتصالات المباشرة - يتم ترحيل حركة المرور عبر ترحيل عام مشفّر وتُقيَّد السرعات. تظل ملفاتك مشفّرة في كلتا الحالتين. استخدم تطبيق سطح المكتب/CLI أو الترحيل المخصص لتجربة أفضل.",
-		"platforms": "AltSendme متاح كتطبيق سطح مكتب وAndroid وCLI وويب.",
+		"platforms": "DashBeam متاح كتطبيق سطح مكتب وAndroid وCLI وويب.",
 		"website": "الموقع الإلكتروني"
 	},
 	"receive": "استقبال",
@@ -39,7 +39,7 @@
 		"startSharing": "بدء المشاركة",
 		"startingShare": "بدء المشاركة...",
 		"stopSharing": "إيقاف المشاركة",
-		"shareThisTicket": "شارك هذه التذكرة:",
+		"shareThisTicket": "تذكرة مشاركة لمرة واحدة",
 		"sendThisTicket": "أرسل هذه التذكرة للشخص الذي يريد استقبال ملفك",
 		"keepAppOpen": "احتفظ بهذا التطبيق مفتوحاً بينما يقوم الآخرون بتنزيل ملفاتك",
 		"fileLabel": "الملف:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "إضافة المزيد من المجلدات",
 		"multipleItemsSelected": "{{firstName}} و {{count}} أخرى",
 		"removeFromSelection": "إزالة من التحديد",
+		"itemCount": "العناصر: {{count}}",
+		"calculatingSize": "جارٍ حساب الحجم…",
+		"sizeUnavailable": "الحجم غير متاح",
+		"reviewFiles": "مراجعة الملفات",
+		"searchFiles": "البحث في الملفات",
+		"noMatches": "لا توجد ملفات تطابق بحثك.",
+		"sortLabel": "ترتيب حسب",
+		"sortAdded": "ترتيب الإضافة",
+		"sortName": "الاسم",
+		"sortSize": "الأكبر أولاً",
+		"removedItem": "تمت إزالة {{name}}",
+		"removeItem": "إزالة {{name}}",
+		"selectionCleared": "تم مسح التحديد",
+		"removeAll": "إزالة الكل",
+		"addMore": "إضافة المزيد",
+		"categories": {
+			"folders": "المجلدات",
+			"photos": "الصور",
+			"videos": "الفيديوهات",
+			"audio": "الصوتيات",
+			"documents": "المستندات",
+			"archives": "الأرشيفات",
+			"other": "أخرى"
+		},
 		"copyToClipboard": "نسخ إلى الحافظة",
 		"description": "الوصف (اختياري)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "اقترن الأجهزة في الإعدادات، ثم عد هنا للإرسال دون رابط.",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "لا توجد أجهزة مقترنة بعد",
-				"hint": "اختر جهازاً - يبدأ النقل عند قبولهم.",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "اقترن الأجهزة في الإعدادات",
 				"nodeUnavailable": "إرسال الأجهزة غير متاح حالياً. لا يزال بإمكانك استخدام النقل لمرة واحدة من التبويب الآخر.",
 				"searchNoResults": "لا توجد أجهزة مقترنة تطابق بحثك.",
 				"searchPlaceholder": "البحث في الأجهزة المقترنة",
-				"title": "إرسال إلى جهاز مقترن"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "إرسال إلى جهاز مقترن",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "يمكن لأي شخص لديه هذا الرابط استقبال ملفاتك.",
 				"transferInProgress": "النقل قيد التقدم - افتح النقل لمرة واحدة لعرض التفاصيل.",
@@ -127,7 +154,7 @@
 		"noFolderSelected": "لم يتم اختيار مجلد",
 		"conflictsMore": "... و {{count}} أخرى",
 		"pasteTicket": "الصق التذكرة هنا:",
-		"ticketPlaceholder": "AltSendme تذكرة الاستقبال...",
+		"ticketPlaceholder": "DashBeam تذكرة الاستقبال...",
 		"howToReceive": "كيفية استقبال الملفات",
 		"instruction1": "يجب أن يكون المرسل متصل بالإنترنت ويشارك ملفاً",
 		"instruction2": "احصل على تذكرة من المرسل",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "يريد {{sender}} إرسال {{count}} ملف/ملفات ({{size}}) إليك. اقبل لبدء التنزيل.",
 		"receiveFromPairedDescriptionNoSize": "يريد {{sender}} إرسال {{count}} ملف/ملفات إليك. اقبل لبدء التنزيل.",
 		"receiveFromPairedTitle": "ملف وارد من جهاز مقترن",
-		"saveLocation": "موقع الحفظ:"
+		"saveLocation": "موقع الحفظ:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "تقدم النقل",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "المظهر واللغة",
 			"general": "عام",
-			"relay": "الترحيل",
 			"network": "الشبكة",
 			"notification": "الإشعارات",
-			"devices": "الأجهزة"
+			"devices": "الأجهزة",
+			"infra": "البنية التحتية"
 		},
 		"theme": {
 			"description": "اختر المظهر المفضل لديك",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "قائمة سياق مستكشف الملفات",
-					"description": "إضافة «إرسال باستخدام AltSendme» إلى قائمة النقر بزر الماوس الأيمن في مستكشف Windows"
+					"description": "إضافة «إرسال باستخدام DashBeam» إلى قائمة النقر بزر الماوس الأيمن في مستكشف Windows"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "خوادم الترحيل",
-				"description": "تحكم في خوادم ترحيل iroh التي يستخدمها AltSendme لاجتياز NAT والاتصالات الاحتياطية المشفرة.",
+				"description": "تحكم في خوادم ترحيل iroh التي يستخدمها DashBeam لاجتياز NAT والاتصالات الاحتياطية المشفرة.",
 				"modeDefault": "تلقائي (ترحيل عام)",
 				"modeDefaultDesc": "استخدم ترحيل iroh العام الافتراضي. الأفضل لمعظم المستخدمين.",
 				"modeCustom": "مخصص (استضافة ذاتية)",
-				"modeCustomDesc": "استخدم خادم/خوادم ترحيل خاصة بك. راجع deploy/relay في مستودع المشروع.",
+				"modeCustomDesc": "استخدم خادم/خوادم ترحيل خاصة بك. راجع",
 				"modeDisabled": "معطل",
 				"modeDisabledDesc": "لا تستخدم الترحيل. اتصالات مباشرة فقط؛ قد تفشل عبر NAT صارم.",
 				"urlsLabel": "عناوين URL للترحيل",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "استخدام ترحيل مخصص؟",
 				"confirmCustomDescription": "لقد اخترت استخدام خوادم ترحيل مخصصة ذاتية الاستضافة. إذا تعذّر الوصول إلى خوادم الترحيل المخصصة لديك، فستعود عمليات النقل تلقائيًا إلى الترحيل العام وسيتم إعلامك. يساعد الترحيل أجهزتك فقط على الاتصال في ظروف الشبكة الصعبة، وتظل عمليات النقل لديك دائمًا مشفّرة من طرف إلى طرف.",
 				"confirmContinue": "متابعة",
-				"confirmCustomDescriptionWithPolicy": "لقد اخترت استخدام خوادم ترحيل مخصصة ذاتية الاستضافة. إذا تعذّر الوصول إليها، سيتبع AltSendme سياسة التراجع المحددة في إعدادات الترحيل. يساعد الترحيل أجهزتك فقط على الاتصال في ظروف الشبكة الصعبة، وتظل عمليات النقل لديك دائماً مشفّرة من طرف إلى طرف.",
+				"confirmCustomDescriptionWithPolicy": "لقد اخترت استخدام خوادم ترحيل مخصصة ذاتية الاستضافة. إذا تعذّر الوصول إليها، سيتبع DashBeam سياسة التراجع المحددة في إعدادات الترحيل. يساعد الترحيل أجهزتك فقط على الاتصال في ظروف الشبكة الصعبة، وتظل عمليات النقل لديك دائماً مشفّرة من طرف إلى طرف.",
 				"fallbackDescription": "اختر ما يحدث عندما لا يمكن الوصول إلى الترحيل المخصص.",
 				"fallbackLabel": "سياسة التراجع",
 				"fallbackPublic": "استخدام الترحيل العام عند الحاجة",
 				"fallbackPublicDesc": "التراجع إلى ترحيل iroh العام عندما تكون خوادم الترحيل المخصصة غير قابلة للوصول.",
 				"fallbackStrict": "البقاء على الترحيل المخصص",
-				"fallbackStrictDesc": "فشل النقل بدلاً من التبديل إلى الترحيل العام. الأفضل للإعدادات الخاصة."
+				"fallbackStrictDesc": "فشل النقل بدلاً من التبديل إلى الترحيل العام. الأفضل للإعدادات الخاصة.",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "خادم الاكتشاف",
+				"description": "يتحكم في كيفية عثور الأجهزة على بعضها عبر المفتاح العام (pkarr). منفصل عن الترحيل ويؤثر فقط على اكتشاف نقاط النهاية.",
+				"modeDefault": "تلقائي (اكتشاف عام)",
+				"modeDefaultDesc": "يستخدم خوادم الاكتشاف العامة الافتراضية لـ iroh. الأفضل لمعظم المستخدمين.",
+				"modeCustom": "مخصص (استضافة ذاتية)",
+				"modeCustomDesc": "انشر واحل عناوين الأجهزة عبر خادم pkarr خاص بك باستخدام HTTPS. راجع",
+				"docsLink": "infra/dns",
+				"urlLabel": "عنوان URL للاكتشاف (pkarr)",
+				"urlDescription": "نقطة نهاية HTTPS pkarr لخادم الاكتشاف، مثل https://dns.example.com/pkarr.",
+				"urlInvalidHint": "أدخل عنوان URL HTTPS صالحًا",
+				"urlVerified": "تم التحقق",
+				"dnsOriginLabel": "أصل DNS (اختياري)",
+				"dnsOriginDescription": "اسم المضيف لحل DNS الحقيقي (DnsAddressLookup)، مثل example.com. يتطلب DNS موثوقًا على المنفذ 53 وتفويض NS على خادمك. اتركه فارغًا للحل عبر HTTPS فقط.",
+				"dnsOriginInvalidHint": "أدخل اسم مضيف مثل example.com، أو اتركه فارغًا",
+				"privacyNote": "لإعداد خاص بالكامل، اضبط نفس عنوان URL للاكتشاف (ونفس أصل DNS إن وُجد) على أجهزة المرسل والمستقبل.",
+				"testConnection": "اختبار الاتصال",
+				"verifySuccess": "اتصال الاكتشاف OK",
+				"verifySuccessDesc": "{{url}}\nتم التحقق بنجاح ({{latency}} مللي ثانية).",
+				"verifySuccessDescGeneric": "تم النشر بنجاح إلى خادم الاكتشاف المُعد.",
+				"verifyFailed": "فشل اتصال الاكتشاف",
+				"confirmCustomTitle": "استخدام اكتشاف مخصص؟",
+				"confirmCustomDescription": "لقد اخترت خادم اكتشاف مخصصًا مستضافًا ذاتيًا. يحتاج المرسل والمستقبل إلى نفس عنوان URL للاكتشاف (ونفس أصل DNS إن وُجد) حتى تجد الأجهزة بعضها عبر المفتاح العام. الاكتشاف يساعد فقط في تحديد مواقع نقاط النهاية؛ وتظل عمليات النقل مشفّرة من طرف إلى طرف.",
+				"confirmContinue": "متابعة"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "هذا الجهاز",
 			"thisDeviceHint": "الاسم المعروض للأجهزة التي تقترن معها. يتم اكتشاف نظام التشغيل ونوع الجهاز تلقائياً.",
 			"title": "الأجهزة المقترنة",
-			"unpairedHint": "أزال هذا الجهاز الاقتران. أزله من قائمتك."
+			"unpairedHint": "أزال هذا الجهاز الاقتران. أزله من قائمتك.",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

@@ -2,6 +2,7 @@
 
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog'
 import { XIcon } from 'lucide-react'
+import { useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { getWebAppOverlayContainer } from '@/lib/platformStyles'
 import { Button } from '@/components/ui/button'
@@ -63,19 +64,36 @@ function SheetPopup({
 	showCloseButton = true,
 	side = 'right',
 	inset = false,
+	focusPopupOnOpen = false,
+	safeArea = false,
+	initialFocus,
 	...props
 }: SheetPrimitive.Popup.Props & {
 	showCloseButton?: boolean
 	side?: 'right' | 'left' | 'top' | 'bottom'
 	inset?: boolean
+	/**
+	 * Focus the popup container instead of its first tabbable child. Base UI only
+	 * does this for touch-opened dialogs, and a sheet opened programmatically on
+	 * mobile would otherwise land focus in a text field and pop the keyboard.
+	 */
+	focusPopupOnOpen?: boolean
+	/**
+	 * Keep the content clear of the system bars. Android is edge-to-edge, so a
+	 * sheet pinned to the viewport edges otherwise renders underneath them.
+	 */
+	safeArea?: boolean
 }) {
 	const overlayContainer = getWebAppOverlayContainer()
+	const popupRef = useRef<HTMLDivElement>(null)
 
 	return (
 		<SheetPortal container={overlayContainer}>
 			<SheetBackdrop />
 			<SheetViewport inset={inset} side={side}>
 				<SheetPrimitive.Popup
+					ref={popupRef}
+					initialFocus={focusPopupOnOpen ? popupRef : initialFocus}
 					className={cn(
 						'relative flex max-h-full min-h-0 w-full min-w-0 flex-col bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-lg/5 transition-[opacity,translate] duration-200 ease-in-out will-change-transform before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/6%)] data-ending-style:opacity-0 data-starting-style:opacity-0 max-sm:before:hidden dark:before:shadow-[0_-1px_--theme(--color-white/6%)]',
 						side === 'bottom' &&
@@ -88,6 +106,10 @@ function SheetPopup({
 							'col-start-2 w-[calc(100%-(--spacing(12)))] max-w-md border-s data-ending-style:translate-x-8 data-starting-style:translate-x-8',
 						inset &&
 							'before:hidden sm:rounded-2xl sm:border sm:before:rounded-[calc(var(--radius-2xl)-1px)] sm:**:data-[slot=sheet-footer]:rounded-b-[calc(var(--radius-2xl)-1px)]',
+						safeArea && side !== 'bottom' && 'pt-(--safe-area-top)',
+						safeArea && side !== 'top' && 'pb-(--safe-area-bottom)',
+						safeArea && side === 'right' && 'pe-(--safe-area-right)',
+						safeArea && side === 'left' && 'ps-(--safe-area-left)',
 						className
 					)}
 					data-slot="sheet-popup"
@@ -97,7 +119,15 @@ function SheetPopup({
 					{showCloseButton && (
 						<SheetPrimitive.Close
 							aria-label="Close"
-							className="absolute end-2 top-2"
+							className={cn(
+								'absolute end-2 top-2',
+								safeArea &&
+									side !== 'bottom' &&
+									'top-[calc(0.5rem+var(--safe-area-top))]',
+								safeArea &&
+									side === 'right' &&
+									'end-[calc(0.5rem+var(--safe-area-right))]'
+							)}
 							render={<Button size="icon" variant="ghost" />}
 						>
 							<XIcon />

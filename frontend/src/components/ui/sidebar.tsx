@@ -202,8 +202,13 @@ function Sidebar({
 					<div
 						className="flex h-full w-full flex-col"
 						style={{
-							paddingTop: 'env(safe-area-inset-top)',
-							paddingBottom: 'env(safe-area-inset-bottom)',
+							paddingTop: 'var(--safe-area-top)',
+							paddingBottom: 'var(--safe-area-bottom)',
+							// Only the screen-facing edge needs the horizontal inset.
+							paddingLeft:
+								side === 'left' ? 'var(--safe-area-left)' : undefined,
+							paddingRight:
+								side === 'right' ? 'var(--safe-area-right)' : undefined,
 						}}
 					>
 						{children}

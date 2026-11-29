@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "পাঠান",
 	"webPreview": {
 		"banner": "প্রিভিউ মোড - ফাইল স্থানান্তরের জন্য ডেস্কটপ অ্যাপ প্রয়োজন।",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "ডেস্কটপ অ্যাপ ও প্রকল্পের লিংক",
 		"notice": "ওয়েব সংস্করণ সরাসরি সংযোগ সমর্থন করে না - ট্রাফিক এনক্রিপ্টেড পাবলিক relay-এর মাধ্যমে যায় এবং গতি সীমিত। যেভাবেই হোক আপনার ফাইল এনক্রিপ্টেড থাকে। ভালো অভিজ্ঞতার জন্য ডেস্কটপ/CLI অ্যাপ বা কাস্টম relay ব্যবহার করুন।",
-		"platforms": "AltSendme ডেস্কটপ, Android, CLI ও ওয়েব হিসেবে উপলব্ধ।",
+		"platforms": "DashBeam ডেস্কটপ, Android, CLI ও ওয়েব হিসেবে উপলব্ধ।",
 		"website": "ওয়েবসাইট"
 	},
 	"receive": "গ্রহণ করুন",
@@ -39,7 +39,7 @@
 		"startSharing": "শেয়ার শুরু করুন",
 		"startingShare": "শেয়ার শুরু হচ্ছে...",
 		"stopSharing": "শেয়ার বন্ধ করুন",
-		"shareThisTicket": "এই টিকিটটি শেয়ার করুন:",
+		"shareThisTicket": "একবারের শেয়ার টিকিট",
 		"sendThisTicket": "যিনি আপনার ফাইল গ্রহণ করবেন তাকে এই টিকিটটি পাঠান",
 		"keepAppOpen": "অন্যরা ফাইল ডাউনলোড করার সময় এই অ্যাপটি খোলা রাখুন",
 		"fileLabel": "ফাইল:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "আরও ফোল্ডার যোগ করুন",
 		"multipleItemsSelected": "{{firstName}} এবং আরও {{count}}",
 		"removeFromSelection": "নির্বাচন থেকে সরান",
+		"itemCount": "{{count}}টি আইটেম",
+		"calculatingSize": "আকার হিসাব করা হচ্ছে…",
+		"sizeUnavailable": "আকার পাওয়া যায়নি",
+		"reviewFiles": "ফাইল পর্যালোচনা করুন",
+		"searchFiles": "ফাইল খুঁজুন",
+		"noMatches": "আপনার অনুসন্ধানের সাথে কোনো ফাইল মেলেনি।",
+		"sortLabel": "সাজানোর ক্রম",
+		"sortAdded": "যোগ করার ক্রম",
+		"sortName": "নাম",
+		"sortSize": "বড়গুলো আগে",
+		"removedItem": "{{name}} সরানো হয়েছে",
+		"removeItem": "{{name}} সরান",
+		"selectionCleared": "নির্বাচন মোছা হয়েছে",
+		"removeAll": "সব সরান",
+		"addMore": "আরও যোগ করুন",
+		"categories": {
+			"folders": "ফোল্ডার",
+			"photos": "ছবি",
+			"videos": "ভিডিও",
+			"audio": "অডিও",
+			"documents": "নথি",
+			"archives": "আর্কাইভ",
+			"other": "অন্যান্য"
+		},
 		"copyToClipboard": "ক্লিপবোর্ডে কপি করুন",
 		"description": "বিবরণ (ঐচ্ছিক)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "সেটিংসে ডিভাইস জোড়া দিন, তারপর লিংক ছাড়াই পাঠাতে এখানে ফিরে আসুন।",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "এখনও কোনো জোড়া ডিভাইস নেই",
-				"hint": "একটি ডিভাইস বেছে নিন - গ্রহণ করলে স্থানান্তর শুরু হবে।",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "সেটিংসে ডিভাইস জোড়া দিন",
 				"nodeUnavailable": "ডিভাইসে পাঠানো এখন উপলব্ধ নয়। আপনি অন্য ট্যাব থেকে এক-বারের স্থানান্তর এখনও ব্যবহার করতে পারেন।",
 				"searchNoResults": "আপনার অনুসন্ধানের সাথে কোনো জোড়া ডিভাইস মিলছে না।",
 				"searchPlaceholder": "জোড়া ডিভাইস অনুসন্ধান",
-				"title": "জোড়া ডিভাইসে পাঠান"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "জোড়া ডিভাইসে পাঠান",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "এই লিংক থাকলে যে কেউ আপনার ফাইল গ্রহণ করতে পারবে।",
 				"transferInProgress": "স্থানান্তর চলছে - বিস্তারিত দেখতে এক-বারের স্থানান্তর খুলুন।",
@@ -127,7 +154,7 @@
 		"noFolderSelected": "কোনো ফোল্ডার নির্বাচন করা হয়নি",
 		"conflictsMore": "... এবং আরও {{count}}",
 		"pasteTicket": "এখানে টিকিটটি পেস্ট করুন:",
-		"ticketPlaceholder": "AltSendme টিকিট পেয়েছে...",
+		"ticketPlaceholder": "DashBeam টিকিট পেয়েছে...",
 		"howToReceive": "ফাইল গ্রহণ করার পদ্ধতি",
 		"instruction1": "প্রেরক অনলাইনে থাকা অবস্থায় ফাইল শেয়ার করতে হবে",
 		"instruction2": "প্রেরকের কাছ থেকে একটি টিকিট নিন",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}} আপনাকে {{count}}টি ফাইল ({{size}}) পাঠাতে চায়। ডাউনলোড শুরু করতে গ্রহণ করুন।",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} আপনাকে {{count}}টি ফাইল পাঠাতে চায়। ডাউনলোড শুরু করতে গ্রহণ করুন।",
 		"receiveFromPairedTitle": "জোড়া ডিভাইস থেকে আসা ফাইল",
-		"saveLocation": "সংরক্ষণের অবস্থান:"
+		"saveLocation": "সংরক্ষণের অবস্থান:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "স্থানান্তরের অগ্রগতি",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "থিম ও ভাষা",
 			"general": "সাধারণ",
-			"relay": "Relay",
 			"network": "নেটওয়ার্ক",
 			"notification": "বিজ্ঞপ্তি",
-			"devices": "ডিভাইস"
+			"devices": "ডিভাইস",
+			"infra": "Infra"
 		},
 		"theme": {
 			"description": "আপনার পছন্দের থিম নির্বাচন করুন",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "এক্সপ্লোরার প্রসঙ্গ মেনু",
-					"description": "উইন্ডোজ এক্সপ্লোরারের ডান-ক্লিক মেনুতে «AltSendme দিয়ে পাঠান» যোগ করুন"
+					"description": "উইন্ডোজ এক্সপ্লোরারের ডান-ক্লিক মেনুতে «DashBeam দিয়ে পাঠান» যোগ করুন"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "Relay সার্ভার",
-				"description": "AltSendme NAT traversal এবং এনক্রিপ্টেড ফallback সংযোগের জন্য কোন iroh relay সার্ভার ব্যবহার করে তা নিয়ন্ত্রণ করুন।",
+				"description": "DashBeam NAT traversal এবং এনক্রিপ্টেড ফallback সংযোগের জন্য কোন iroh relay সার্ভার ব্যবহার করে তা নিয়ন্ত্রণ করুন।",
 				"modeDefault": "স্বয়ংক্রিয় (পাবলিক relay)",
 				"modeDefaultDesc": "ডিফল্ট পাবলিক iroh relay ব্যবহার করে। বেশিরভাগ ব্যবহারকারীর জন্য সেরা।",
 				"modeCustom": "কাস্টম (self-hosted)",
-				"modeCustomDesc": "নিজের relay সার্ভার ব্যবহার করুন। প্রকল্প repo-তে deploy/relay দেখুন।",
+				"modeCustomDesc": "নিজের relay সার্ভার ব্যবহার করুন। দেখুন",
 				"modeDisabled": "নিষ্ক্রিয়",
 				"modeDisabledDesc": "relay ব্যবহার করবেন না। শুধু সরাসরি সংযোগ; কঠোর NAT-এ ব্যর্থ হতে পারে।",
 				"urlsLabel": "Relay URL",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "কাস্টম relay ব্যবহার করবেন?",
 				"confirmCustomDescription": "আপনি আপনার নিজের সেলফ-হোস্টেড কাস্টম relay ব্যবহার করা বেছে নিয়েছেন। আপনার কাস্টম relay-তে পৌঁছানো না গেলে, স্থানান্তরগুলি স্বয়ংক্রিয়ভাবে পাবলিক relay-তে ফিরে আসবে এবং আপনাকে জানানো হবে। relay শুধুমাত্র আপনার ডিভাইসগুলিকে কঠিন নেটওয়ার্ক পরিস্থিতিতে সংযোগ করতে সাহায্য করে, এবং আপনার স্থানান্তরগুলি সর্বদা এন্ড-টু-এন্ড এনক্রিপ্টেড থাকে।",
 				"confirmContinue": "চালিয়ে যান",
-				"confirmCustomDescriptionWithPolicy": "আপনি কাস্টম self-hosted relay ব্যবহার করতে বেছে নিয়েছেন। সেগুলো পৌঁছানো না গেলে AltSendme Relay সেটিংসে নির্বাচিত fallback নীতি অনুসরণ করবে। relay শুধু কঠিন নেটওয়ার্ক পরিস্থিতিতে আপনার ডিভাইস সংযোগে সাহায্য করে, এবং আপনার স্থানান্তর সর্বদা এন্ড-টু-এন্ড এনক্রিপ্টেড থাকে।",
+				"confirmCustomDescriptionWithPolicy": "আপনি কাস্টম self-hosted relay ব্যবহার করতে বেছে নিয়েছেন। সেগুলো পৌঁছানো না গেলে DashBeam Relay সেটিংসে নির্বাচিত fallback নীতি অনুসরণ করবে। relay শুধু কঠিন নেটওয়ার্ক পরিস্থিতিতে আপনার ডিভাইস সংযোগে সাহায্য করে, এবং আপনার স্থানান্তর সর্বদা এন্ড-টু-এন্ড এনক্রিপ্টেড থাকে।",
 				"fallbackDescription": "আপনার কাস্টম relay পৌঁছানো না গেলে কী হবে তা বেছে নিন।",
 				"fallbackLabel": "Fallback নীতি",
 				"fallbackPublic": "প্রয়োজনে পাবলিক relay ব্যবহার",
 				"fallbackPublicDesc": "কাস্টম relay পৌঁছানো না গেলে পাবলিক iroh relay-তে ফিরে যান।",
 				"fallbackStrict": "কাস্টম relay-তেই থাকুন",
-				"fallbackStrictDesc": "পাবলিক relay-তে স্যুইচ না করে স্থানান্তর ব্যর্থ করুন। ব্যক্তিগত সেটআপের জন্য সেরা।"
+				"fallbackStrictDesc": "পাবলিক relay-তে স্যুইচ না করে স্থানান্তর ব্যর্থ করুন। ব্যক্তিগত সেটআপের জন্য সেরা।",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "ডিসকভারি সার্ভার",
+				"description": "ডিভাইসগুলো পাবলিক কী (pkarr) দিয়ে একে অপরকে কীভাবে খুঁজে পায় তা নিয়ন্ত্রণ করে। এটি relay থেকে আলাদা এবং শুধু endpoint ডিসকভারিকে প্রভাবিত করে।",
+				"modeDefault": "স্বয়ংক্রিয় (পাবলিক ডিসকভারি)",
+				"modeDefaultDesc": "iroh-এর ডিফল্ট পাবলিক ডিসকভারি সার্ভার ব্যবহার করে। বেশিরভাগ ব্যবহারকারীর জন্য সেরা।",
+				"modeCustom": "কাস্টম (self-hosted)",
+				"modeCustomDesc": "নিজের pkarr সার্ভারের মাধ্যমে HTTPS-এ ডিভাইস ঠিকানা প্রকাশ ও resolve করুন। দেখুন",
+				"docsLink": "infra/dns",
+				"urlLabel": "ডিসকভারি (pkarr) URL",
+				"urlDescription": "আপনার ডিসকভারি সার্ভারের HTTPS pkarr এন্ডপয়েন্ট, যেমন https://dns.example.com/pkarr।",
+				"urlInvalidHint": "একটি বৈধ HTTPS URL লিখুন",
+				"urlVerified": "যাচাইকৃত",
+				"dnsOriginLabel": "DNS origin (ঐচ্ছিক)",
+				"dnsOriginDescription": "প্রকৃত DNS রিজল্ভের (DnsAddressLookup) জন্য হোস্টনেম, যেমন example.com। সার্ভারে পোর্ট ৫৩-এ অথরিটেটিভ DNS এবং NS ডেলিগেশন প্রয়োজন। শুধু HTTPS রিজল্ভের জন্য খালি রাখুন।",
+				"dnsOriginInvalidHint": "example.com-এর মতো হোস্টনেম লিখুন, অথবা খালি রাখুন",
+				"privacyNote": "সম্পূর্ণ ব্যক্তিগত সেটআপের জন্য প্রেরক ও প্রাপক উভয় ডিভাইসে একই ডিসকভারি URL (এবং সেট থাকলে একই DNS origin) কনফিগার করুন।",
+				"testConnection": "সংযোগ পরীক্ষা",
+				"verifySuccess": "ডিসকভারি সংযোগ OK",
+				"verifySuccessDesc": "{{url}}\nসফলভাবে যাচাই হয়েছে ({{latency}} ms)।",
+				"verifySuccessDescGeneric": "কনফিগার করা ডিসকভারি সার্ভারে সফলভাবে প্রকাশিত হয়েছে।",
+				"verifyFailed": "ডিসকভারি সংযোগ ব্যর্থ",
+				"confirmCustomTitle": "কাস্টম ডিসকভারি ব্যবহার করবেন?",
+				"confirmCustomDescription": "আপনি একটি কাস্টম স্ব-হোস্টেড ডিসকভারি সার্ভার বেছে নিয়েছেন। ডিভাইসগুলো পাবলিক কী দিয়ে একে অপরকে খুঁজে পেতে প্রেরক ও প্রাপকের একই ডিসকভারি URL (এবং সেট থাকলে একই DNS origin) প্রয়োজন। ডিসকভারি শুধু এন্ডপয়েন্ট খুঁজে পেতে সাহায্য করে; ট্রান্সফার সবসময় এন্ড-টু-এন্ড এনক্রিপ্টেড থাকে।",
+				"confirmContinue": "চালিয়ে যান"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "এই ডিভাইস",
 			"thisDeviceHint": "যে ডিভাইসের সাথে জোড়া দেন তাদের দেখানো নাম। OS ও ডিভাইসের ধরন স্বয়ংক্রিয়ভাবে শনাক্ত হয়।",
 			"title": "জোড়া ডিভাইস",
-			"unpairedHint": "এই ডিভাইস জোড়া সরিয়েছে। তালিকা থেকে সরিয়ে দিন।"
+			"unpairedHint": "এই ডিভাইস জোড়া সরিয়েছে। তালিকা থেকে সরিয়ে দিন।",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

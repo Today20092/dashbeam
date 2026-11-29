@@ -1,6 +1,8 @@
 export type { UnlistenFn } from '@tauri-apps/api/event'
 
 import type { UnlistenFn } from '@tauri-apps/api/event'
+import { IS_IOS, IS_TAURI, IS_WEB } from './platform'
+import type { RelayConfigArg } from './relay-config'
 import {
 	ensureWasmBridge,
 	getWebSharingTicket,
@@ -11,13 +13,7 @@ import {
 	wasmStopSharing,
 	wasmVerifyRelays,
 } from './wasm-bridge-client'
-import type { RelayConfigArg } from './relay-config'
-import { IS_TAURI, IS_WEB } from './platform'
 import { dispatchWebEvent, subscribeWebEvent } from './web-event-bus'
-import {
-	initWebSaveLocation,
-	writeReceivedCollection,
-} from './web-save-location'
 import {
 	getWebFile,
 	isWebDirectory,
@@ -27,6 +23,10 @@ import {
 	webFilePathKey,
 } from './web-file-store'
 import { WebPreviewError } from './web-preview-error'
+import {
+	initWebSaveLocation,
+	writeReceivedCollection,
+} from './web-save-location'
 import { collectWebSendPayload } from './web-send-items'
 
 type DialogOptions = {
@@ -239,14 +239,44 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 			return null as T
 		case 'list_paired_devices':
 			return [] as T
+		// Transfer history is desktop/Android only: the browser receive path
+		// writes through a directory handle or a zip download, so "where it
+		// saved" has no stable meaning to record.
+		case 'list_transfer_history':
+			return [] as T
+		case 'get_transfer_temp_data':
+			return { exists: false, sizeBytes: 0 } as T
+		// Web keeps no history, so no row can have a target to open.
+		case 'transfer_open_target':
+			return null as T
+		case 'delete_transfer_record':
+		case 'clear_transfer_history':
+		case 'clear_transfer_temp_data':
+			return undefined as T
 		case 'start_pairing_host':
 		case 'join_pairing':
 		case 'forget_paired_device':
 		case 'rename_paired_device':
+		case 'trust_paired_device':
 		case 'invite_paired_device':
 		case 'stop_pairing_host':
 		case 'reconfigure_node_relay':
 			return undefined as T
+		case 'list_nearby':
+			// Browsers have no multicast; Nearby is native-only.
+			return [] as unknown as T
+		case 'nearby_status':
+			return { reason: null } as unknown as T
+		case 'get_discoverability':
+			return 'off' as unknown as T
+		case 'set_discoverability':
+			return undefined as unknown as T
+		case 'invite_nearby_device':
+			throw new WebPreviewError('invite_nearby_device')
+		case 'request_nearby_pair':
+			throw new WebPreviewError('request_nearby_pair')
+		case 'respond_nearby_invite':
+			throw new WebPreviewError('respond_nearby_invite')
 		case 'toggle_context_menu':
 		case 'plugin:native-utils|select_send_document':
 		case 'plugin:native-utils|select_send_folder':
@@ -255,7 +285,18 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 		case 'plugin:native-utils|open_download_folder':
 			return null as T
 		case 'is_windows_portable':
+		case 'is_context_menu_supported':
 			return false as T
+		case 'check_android_update':
+			return null as T
+		case 'autostart_is_enabled':
+			return null as T
+		case 'autostart_set':
+			return false as T
+		case 'set_background_on_close':
+		case 'set_tray_labels':
+		case 'show_system_notification':
+			return undefined as unknown as T
 		default:
 			console.warn(`[web] unhandled invoke: ${cmd}`)
 			throw new WebPreviewError()
@@ -287,6 +328,30 @@ export async function listen<T>(
 
 	const { listen: tauriListen } = await import('@tauri-apps/api/event')
 	return tauriListen<T>(event, handler)
+}
+
+export async function listenForReceiveLinks(
+	handler: (url: string) => void
+): Promise<UnlistenFn> {
+	handler(window.location.href)
+	if (IS_WEB) return noopUnlisten
+
+	try {
+		const { getCurrent, onOpenUrl } = await import(
+			'@tauri-apps/plugin-deep-link'
+		)
+		const unlisten = await onOpenUrl((urls) => urls.forEach(handler))
+		try {
+			const current = await getCurrent()
+			current?.forEach(handler)
+		} catch (error) {
+			console.error('Failed to read the current receive link:', error)
+		}
+		return unlisten
+	} catch (error) {
+		console.error('Failed to listen for receive links:', error)
+		return noopUnlisten
+	}
 }
 
 export async function openDialog(
@@ -362,7 +427,29 @@ function pickPathsInBrowser(
 	})
 }
 
+/**
+ * Native "save as" picker. Web has no equivalent that returns a writable path, and the
+ * only caller (debug mode) is Tauri-gated, so it resolves to null there.
+ */
+export async function saveDialog(options: {
+	defaultPath?: string
+	filters?: { name: string; extensions: string[] }[]
+}): Promise<string | null> {
+	if (IS_TAURI) {
+		const { save } = await import('@tauri-apps/plugin-dialog')
+		return save(options)
+	}
+
+	return null
+}
+
 export async function downloadDir(): Promise<string> {
+	// iOS has no shared Downloads folder; the app's Documents folder is what
+	// the Files app shows under "On My iPhone".
+	if (IS_IOS) {
+		const { documentDir } = await import('@tauri-apps/api/path')
+		return documentDir()
+	}
 	if (IS_TAURI) {
 		const { downloadDir: tauriDownloadDir } = await import(
 			'@tauri-apps/api/path'

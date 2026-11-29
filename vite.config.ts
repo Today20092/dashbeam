@@ -16,6 +16,11 @@ export default defineConfig(({ mode }) => {
 			alias: {
 				'@': path.resolve(__dirname, './frontend/src'),
 				'lottie-web': 'lottie-web/build/player/lottie_light',
+				// Web-only engine: the desktop build resolves it to a stub so it
+				// never pulls in the web-only frontend/src/wasm/pkg.
+				'wasm-bridge-engine': isWeb
+					? path.resolve(__dirname, './frontend/src/wasm/pkg/wasm_bridge.js')
+					: path.resolve(__dirname, './frontend/src/wasm/wasm-bridge-stub.ts'),
 			},
 		},
 		define: {
@@ -24,6 +29,12 @@ export default defineConfig(({ mode }) => {
 			),
 			'import.meta.env.TAURI_PLATFORM': JSON.stringify(
 				process.env.TAURI_ENV_PLATFORM ?? ''
+			),
+			'import.meta.env.VITE_IS_FLATPAK': JSON.stringify(
+				process.env.VITE_IS_FLATPAK ?? ''
+			),
+			'import.meta.env.VITE_ANDROID_UPDATE_CHECK': JSON.stringify(
+				process.env.VITE_ANDROID_UPDATE_CHECK ?? ''
 			),
 		},
 		// 1. prevent vite from obscuring rust errors

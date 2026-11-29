@@ -30,7 +30,7 @@ export interface SenderStore {
 	setTicket: (ticket: string | null) => void
 	setSelectedPaths: (paths: string[]) => void
 	addSelectedPaths: (paths: string[]) => void
-	removeSelectedPath: (path: string) => void
+	removeSelectedPaths: (paths: string[]) => void
 	setSelectedPath: (path: string | null) => void
 	setPathType: (type: 'file' | 'directory' | null) => void
 	setThumbnailUrl: (url: string | null) => void
@@ -71,19 +71,7 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 		type: 'info',
 	},
 
-	// Actions
-	// console.log('[Store] setViewState called:', {
-	//     from: currentState.viewState,
-	//     to: viewState,
-	//     caller,
-	//     hasTransferMetadata: !!currentState.transferMetadata,
-	//     selectedPath: currentState.selectedPath,
-	//     isBroadcastMode: currentState.isBroadcastMode,
-	// })
-	// const caller = stack?.split('\n')[2]?.trim() || 'unknown'
-	// const currentState = useSenderStore.getState()
-	// Simple setters
-	// const stack = new Error().stack
+	// Actions — simple setters
 	setViewState: (viewState) => {
 		set({ viewState })
 	},
@@ -105,9 +93,12 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 				selectedPath: selectedPaths[0] ?? null,
 			}
 		}),
-	removeSelectedPath: (path) =>
+	removeSelectedPaths: (paths) =>
 		set((state) => {
-			const selectedPaths = state.selectedPaths.filter((item) => item !== path)
+			const removed = new Set(paths)
+			const selectedPaths = state.selectedPaths.filter(
+				(item) => !removed.has(item)
+			)
 			return {
 				selectedPaths,
 				selectedPath: selectedPaths[0] ?? null,
@@ -119,16 +110,6 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	setPathType: (pathType) => set({ pathType }),
 	setThumbnailUrl: (thumbnailUrl) => set({ thumbnailUrl }),
 	setTransferMetadata: (transferMetadata) => {
-		// const stack = new Error().stack
-		// const caller = stack?.split('\n')[2]?.trim() || 'unknown'
-		// const currentState = useSenderStore.getState()
-		// console.log('[Store] setTransferMetadata called:', {
-		//     caller,
-		//     hasMetadata: !!transferMetadata,
-		//     metadata: transferMetadata ? { fileName: transferMetadata.fileName, wasStopped: transferMetadata.wasStopped } : null,
-		//     currentViewState: currentState.viewState,
-		//     selectedPath: currentState.selectedPath,
-		// })
 		set({ transferMetadata })
 	},
 	setTransferProgress: (transferProgress) => set({ transferProgress }),
@@ -161,15 +142,6 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 
 	// Complex state transitions
 	resetToIdle: () => {
-		// const stack = new Error().stack
-		// const caller = stack?.split('\n')[2]?.trim() || 'unknown'
-		// const currentState = useSenderStore.getState()
-		// console.log('[Store] resetToIdle called:', {
-		//     caller,
-		//     previousViewState: currentState.viewState,
-		//     hadTransferMetadata: !!currentState.transferMetadata,
-		//     selectedPath: currentState.selectedPath,
-		// })
 		set({
 			viewState: 'IDLE',
 			ticket: null,
@@ -186,14 +158,6 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	},
 
 	resetForBroadcast: () => {
-		// const stack = new Error().stack
-		// const caller = stack?.split('\n')[2]?.trim() || 'unknown'
-		// const currentState = useSenderStore.getState()
-		// console.log('[Store] resetForBroadcast called:', {
-		//     caller,
-		//     previousViewState: currentState.viewState,
-		//     hadTransferMetadata: !!currentState.transferMetadata,
-		// })
 		set({
 			viewState: 'SHARING',
 			transferMetadata: null,

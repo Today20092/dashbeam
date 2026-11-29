@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "送信",
 	"webPreview": {
 		"banner": "プレビューモード - ファイル転送にはデスクトップアプリが必要です。",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "デスクトップアプリとプロジェクトリンク",
 		"notice": "Web 版は直接接続に対応していません - トラフィックは暗号化されたパブリックリレーを経由し、速度は制限されます。いずれにしてもファイルは暗号化されたままです。より快適にご利用いただくには、デスクトップ/CLI アプリまたはカスタムリレーをご利用ください。",
-		"platforms": "AltSendme はデスクトップ、Android、CLI、Web で利用できます。",
+		"platforms": "DashBeam はデスクトップ、Android、CLI、Web で利用できます。",
 		"website": "ウェブサイト"
 	},
 	"receive": "受信",
@@ -39,7 +39,7 @@
 		"startSharing": "共有を開始",
 		"startingShare": "共有を開始しています...",
 		"stopSharing": "共有を停止",
-		"shareThisTicket": "このチケットを共有：",
+		"shareThisTicket": "ワンタイム共有チケット",
 		"sendThisTicket": "ファイルを受け取りたい相手にこのチケットを送信してください",
 		"keepAppOpen": "他の人があなたのファイルをダウンロードしている間、このアプリを開いたままにしてください",
 		"fileLabel": "ファイル：",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "フォルダを追加",
 		"multipleItemsSelected": "{{firstName}} 他 {{count}} 件",
 		"removeFromSelection": "選択から削除",
+		"itemCount": "{{count}} 件",
+		"calculatingSize": "サイズを計算中…",
+		"sizeUnavailable": "サイズを取得できません",
+		"reviewFiles": "ファイルを確認",
+		"searchFiles": "ファイルを検索",
+		"noMatches": "検索に一致するファイルはありません。",
+		"sortLabel": "並べ替え",
+		"sortAdded": "追加順",
+		"sortName": "名前",
+		"sortSize": "サイズが大きい順",
+		"removedItem": "{{name}} を削除しました",
+		"removeItem": "{{name}} を削除",
+		"selectionCleared": "選択をクリアしました",
+		"removeAll": "すべて削除",
+		"addMore": "追加",
+		"categories": {
+			"folders": "フォルダ",
+			"photos": "写真",
+			"videos": "動画",
+			"audio": "音声",
+			"documents": "書類",
+			"archives": "圧縮ファイル",
+			"other": "その他"
+		},
 		"copyToClipboard": "クリップボードにコピー",
 		"description": "説明（任意）",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "設定でデバイスをペアリングしてから、ここに戻ってリンクなしで送信できます。",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "ペアリング済みデバイスがありません",
-				"hint": "デバイスを選択してください - 相手が承認すると転送が始まります。",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "設定でデバイスをペアリング",
 				"nodeUnavailable": "現在デバイス送信は利用できません。別のタブの「ワンタイム転送」は引き続きご利用いただけます。",
 				"searchNoResults": "検索条件に一致するペアリング済みデバイスがありません。",
 				"searchPlaceholder": "ペアリング済みデバイスを検索",
-				"title": "ペアリング済みデバイスに送信"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "ペアリング済みデバイスに送信",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "このリンクを知っている人なら誰でもファイルを受け取れます。",
 				"transferInProgress": "転送中 - 詳細は「ワンタイム転送」タブを開いてください。",
@@ -127,7 +154,7 @@
 		"noFolderSelected": "フォルダが選択されていません",
 		"conflictsMore": "... 他 {{count}} 件",
 		"pasteTicket": "ここにチケットを貼り付け：",
-		"ticketPlaceholder": "AltSendme 受信チケット...",
+		"ticketPlaceholder": "DashBeam 受信チケット...",
 		"howToReceive": "ファイルの受信方法",
 		"instruction1": "送信者がオンラインでファイルを共有している必要があります",
 		"instruction2": "送信者からチケットを取得",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}} から {{count}} 件のファイル（{{size}}）が届きます。承認するとダウンロードが始まります。",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} から {{count}} 件のファイルが届きます。承認するとダウンロードが始まります。",
 		"receiveFromPairedTitle": "ペアリング済みデバイスからファイルが届きました",
-		"saveLocation": "保存先："
+		"saveLocation": "保存先：",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "転送の進行状況",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "テーマと言語",
 			"general": "一般",
-			"relay": "リレー",
 			"network": "ネットワーク",
 			"notification": "通知",
-			"devices": "デバイス"
+			"devices": "デバイス",
+			"infra": "インフラ"
 		},
 		"theme": {
 			"description": "希望のテーマを選択してください",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "エクスプローラーの右クリックメニュー",
-					"description": "Windows エクスプローラーの右クリックに「AltSendme で送信」を追加します"
+					"description": "Windows エクスプローラーの右クリックに「DashBeam で送信」を追加します"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "リレーサーバー",
-				"description": "AltSendme が NAT トラバーサルと暗号化フォールバック接続に使用する iroh リレーサーバーを制御します。",
+				"description": "DashBeam が NAT トラバーサルと暗号化フォールバック接続に使用する iroh リレーサーバーを制御します。",
 				"modeDefault": "自動（公開リレー）",
 				"modeDefaultDesc": "デフォルトの公開 iroh リレーを使用します。ほとんどのユーザーに最適です。",
 				"modeCustom": "カスタム（自己ホスト）",
-				"modeCustomDesc": "独自のリレーサーバーを使用します。プロジェクトリポジトリの deploy/relay を参照してください。",
+				"modeCustomDesc": "独自のリレーサーバーを使用します。参照:",
 				"modeDisabled": "無効",
 				"modeDisabledDesc": "リレーを使用しません。直接接続のみ。厳格な NAT では失敗する場合があります。",
 				"urlsLabel": "リレー URL",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "カスタムリレーを使用しますか?",
 				"confirmCustomDescription": "自分でホストするカスタムリレーを使用することを選択しました。カスタムリレーに接続できない場合、転送は自動的に公開リレーにフォールバックし、通知されます。リレーは困難なネットワーク状況でデバイスが接続するのを助けるだけで、転送は常にエンドツーエンドで暗号化されたままです。",
 				"confirmContinue": "続行",
-				"confirmCustomDescriptionWithPolicy": "カスタムのセルフホスト型リレーを使用する設定です。リレーに接続できない場合、AltSendme はリレー設定で選択したフォールバックポリシーに従います。リレーは困難なネットワーク環境でデバイス同士の接続を支援するだけで、転送は常にエンドツーエンドで暗号化されます。",
+				"confirmCustomDescriptionWithPolicy": "カスタムのセルフホスト型リレーを使用する設定です。リレーに接続できない場合、DashBeam はリレー設定で選択したフォールバックポリシーに従います。リレーは困難なネットワーク環境でデバイス同士の接続を支援するだけで、転送は常にエンドツーエンドで暗号化されます。",
 				"fallbackDescription": "カスタムリレーに接続できない場合の動作を選択してください。",
 				"fallbackLabel": "フォールバックポリシー",
 				"fallbackPublic": "必要に応じてパブリックリレーを使用",
 				"fallbackPublicDesc": "カスタムリレーに接続できない場合、パブリックの iroh リレーにフォールバックします。",
 				"fallbackStrict": "カスタムリレーのみを使用",
-				"fallbackStrictDesc": "パブリックリレーに切り替えず、転送を失敗させます。プライベート環境に最適です。"
+				"fallbackStrictDesc": "パブリックリレーに切り替えず、転送を失敗させます。プライベート環境に最適です。",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "ディスカバリーサーバー",
+				"description": "公開鍵（pkarr）でデバイス同士がどう見つかるかを制御します。リレーとは別で、エンドポイントの検出にのみ影響します。",
+				"modeDefault": "自動（公開ディスカバリー）",
+				"modeDefaultDesc": "iroh のデフォルト公開ディスカバリーサーバーを使用します。ほとんどのユーザーに最適です。",
+				"modeCustom": "カスタム（自己ホスト）",
+				"modeCustomDesc": "独自の pkarr サーバー経由で HTTPS によりデバイスアドレスを公開・解決します。参照:",
+				"docsLink": "infra/dns",
+				"urlLabel": "ディスカバリー（pkarr）URL",
+				"urlDescription": "ディスカバリーサーバーの HTTPS pkarr エンドポイント（例: https://dns.example.com/pkarr）。",
+				"urlInvalidHint": "有効な HTTPS URL を入力してください",
+				"urlVerified": "確認済み",
+				"dnsOriginLabel": "DNS オリジン（任意）",
+				"dnsOriginDescription": "本物の DNS 解決（DnsAddressLookup）用のホスト名（例: example.com）。サーバー側でポート 53 の権威 DNS と NS 委任が必要です。HTTPS のみで解決する場合は空のままにしてください。",
+				"dnsOriginInvalidHint": "example.com のようなホスト名を入力するか、空のままにしてください",
+				"privacyNote": "完全にプライベートな構成にするには、送信側と受信側の両方で同じディスカバリー URL（設定している場合は同じ DNS オリジンも）を設定してください。",
+				"testConnection": "接続をテスト",
+				"verifySuccess": "ディスカバリー接続 OK",
+				"verifySuccessDesc": "{{url}}\nの確認に成功しました（{{latency}} ms）。",
+				"verifySuccessDescGeneric": "設定したディスカバリーサーバーへの公開に成功しました。",
+				"verifyFailed": "ディスカバリー接続に失敗しました",
+				"confirmCustomTitle": "カスタムディスカバリーを使用しますか?",
+				"confirmCustomDescription": "カスタムの自己ホスト型ディスカバリーサーバーを選択しました。公開鍵でデバイス同士が見つかるには、送信側と受信側で同じディスカバリー URL（設定している場合は同じ DNS オリジンも）が必要です。ディスカバリーはエンドポイントの特定のみに役立ち、転送は常にエンドツーエンドで暗号化されます。",
+				"confirmContinue": "続行"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "このデバイス",
 			"thisDeviceHint": "ペアリング相手に表示される名前です。OS とデバイスの種類は自動的に検出されます。",
 			"title": "ペアリング済みデバイス",
-			"unpairedHint": "このデバイスがペアリングを解除しました。一覧から削除してください。"
+			"unpairedHint": "このデバイスがペアリングを解除しました。一覧から削除してください。",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

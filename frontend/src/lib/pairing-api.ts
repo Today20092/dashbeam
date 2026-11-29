@@ -1,5 +1,6 @@
-import { invoke } from './platform-api'
+import type { DiscoveryConfigArg } from './discovery-config'
 import { IS_PAIRING_CAPABLE } from './platform'
+import { invoke } from './platform-api'
 import type { RelayConfigArg } from './relay-config'
 
 export interface DeviceInfo {
@@ -23,6 +24,7 @@ export interface PairedDevice {
 	last_seen_at: number
 	pairing_status: PairingStatus
 	online: boolean
+	trusted: boolean
 }
 
 export interface DevicePresencePayload {
@@ -80,10 +82,11 @@ export async function getNodeStatus(): Promise<NodeStatus> {
 }
 
 export async function reconfigureNodeRelay(
-	relay: RelayConfigArg
+	relay: RelayConfigArg,
+	discovery: DiscoveryConfigArg
 ): Promise<void> {
 	if (!pairingCapable()) return
-	await invoke('reconfigure_node_relay', { relay })
+	await invoke('reconfigure_node_relay', { relay, discovery })
 }
 
 export async function getDeviceInfo(): Promise<DeviceInfo | null> {
@@ -148,6 +151,19 @@ export async function renamePairedDevice(
 	})
 }
 
+/**
+ * IPC seam: `endpointId` / `trust` must match the parameter names of
+ * `trust_paired_device` in `src-tauri/src/commands.rs`. Tauri maps payload keys
+ * to parameter names, so renaming one side alone fails at runtime.
+ */
+export async function trustPairedDevice(
+	endpointId: string,
+	trust: boolean
+): Promise<PairedDevice | null> {
+	if (!pairingCapable()) return null
+	return invoke<PairedDevice>('trust_paired_device', { endpointId, trust })
+}
+
 export async function invitePairedDevice(
 	endpointId: string,
 	blobTicket: string,
@@ -173,6 +189,82 @@ export async function respondPairedInvite(
 		endpointId,
 		accepted,
 	})
+}
+
+export type Discoverability = 'everyone' | 'paired-only' | 'off'
+
+export async function getDiscoverability(): Promise<Discoverability> {
+	if (!pairingCapable()) return 'off'
+	return invoke<Discoverability>('get_discoverability')
+}
+
+/**
+ * IPC seam: the key must match the `setting` parameter of
+ * `set_discoverability` in `src-tauri/src/commands.rs`. Tauri matches payload
+ * keys to parameter names, so renaming one side alone fails at runtime.
+ */
+type SetDiscoverabilityArgs = {
+	setting: Discoverability
+}
+
+export async function setDiscoverability(
+	value: Discoverability
+): Promise<void> {
+	if (!pairingCapable()) return
+	const args: SetDiscoverabilityArgs = { setting: value }
+	await invoke('set_discoverability', args)
+}
+
+export interface NearbyStatus {
+	/**
+	 * Why LAN discovery is unavailable, or null when running or off. Queryable
+	 * because `nearby-unavailable` can fire during node init, before any
+	 * frontend listener exists.
+	 */
+	reason: string | null
+}
+
+export async function getNearbyStatus(): Promise<NearbyStatus> {
+	if (!pairingCapable()) return { reason: null }
+	return invoke<NearbyStatus>('nearby_status')
+}
+
+/**
+ * Delivers the active share ticket to a Nearby (unpaired LAN) device.
+ * Same ticket reuse as `invitePairedDevice` — no separate share is minted.
+ */
+export async function inviteNearbyDevice(
+	endpointId: string,
+	blobTicket: string,
+	fileCount: number,
+	totalSize: number
+): Promise<boolean> {
+	if (!pairingCapable()) return false
+	const result = await invoke<InviteDelivered>('invite_nearby_device', {
+		endpointId,
+		blobTicket,
+		fileCount,
+		totalSize,
+	})
+	return result.delivered
+}
+
+/** Asks a Nearby LAN device to pair — no file ticket. */
+export async function requestNearbyPair(endpointId: string): Promise<boolean> {
+	if (!pairingCapable()) return false
+	const result = await invoke<InviteDelivered>('request_nearby_pair', {
+		endpointId,
+	})
+	return result.delivered
+}
+
+export async function respondNearbyInvite(
+	endpointId: string,
+	accept: boolean,
+	block = false
+): Promise<void> {
+	if (!pairingCapable()) return
+	await invoke('respond_nearby_invite', { endpointId, accept, block })
 }
 
 export function formatOsLabel(os: string | undefined | null): string {
@@ -246,6 +338,31 @@ export function isPairedDeviceActive(
 	device: Pick<PairedDevice, 'pairing_status'>
 ): boolean {
 	return (device.pairing_status ?? 'active') === 'active'
+}
+
+/**
+ * Whether this device's shares are accepted without prompting.
+ *
+ * Reads the stored flag only — routing an incoming invite must also check that
+ * the pairing is still active, which `shouldAutoAccept` in `lib/auto-accept.ts`
+ * does.
+ */
+export function isTrustedDevice(
+	device: Pick<PairedDevice, 'trusted'>
+): boolean {
+	return device.trusted === true
+}
+
+/**
+ * True when `endpointId` already has a paired-device record — routes an invite
+ * to the paired dialog rather than the Nearby fingerprint one.
+ */
+export function isKnownPairedEndpoint(
+	devices: Pick<PairedDevice, 'endpoint_id'>[],
+	endpointId: string
+): boolean {
+	const id = endpointId.toLowerCase()
+	return devices.some((device) => device.endpoint_id.toLowerCase() === id)
 }
 
 /** 0 = online+active, 1 = offline+active, 2 = unpaired */

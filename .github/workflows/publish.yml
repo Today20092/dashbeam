@@ -29,7 +29,7 @@ jobs:
       - name: setup node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
-          node-version: '24.x'
+          node-version-file: '.nvmrc'
           package-manager-cache: false
 
       - name: Extract version from tag and validate
@@ -68,7 +68,7 @@ jobs:
             RELEASE_ID=$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" \
               -f tag_name="${TAG}" \
               -f target_commitish="${GITHUB_SHA}" \
-              -f name="AltSendme ${VERSION}" \
+              -f name="DashBeam ${VERSION}" \
               -f body="$(cat release_notes.txt)" \
               -F draft=true \
               -F prerelease=false \
@@ -146,7 +146,7 @@ jobs:
       - name: setup node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
-          node-version: '24.x'
+          node-version-file: '.nvmrc'
           cache: pnpm
 
       # Pin encodes toolchain 1.91.0; `toolchain:` is not a valid input on this action form.
@@ -160,7 +160,14 @@ jobs:
         if: contains(matrix.platform, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils clang
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils clang zsync rpm
+
+      # Exclude libwayland-client from AppImage so Wayland hosts load their own
+      # copy (fixes EGL_BAD_PARAMETER on Arch/Tumbleweed). Requires a linuxdeploy
+      # newer than Tauri's pin — see .github/actions/setup-linuxdeploy.
+      - name: Set up pinned linuxdeploy (ubuntu only)
+        if: contains(matrix.platform, 'ubuntu')
+        uses: ./.github/actions/setup-linuxdeploy
 
       - name: Install NSIS (Windows only)
         if: matrix.platform == 'windows-latest'
@@ -283,6 +290,48 @@ jobs:
           fi
           echo "All notarization secrets present"
 
+      - name: Configure Linux AppImage update information
+        if: contains(matrix.platform, 'ubuntu')
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.arch }}" in
+            x86_64) APPIMAGE_RELEASE_ARCH=amd64 ;;
+            aarch64) APPIMAGE_RELEASE_ARCH=aarch64 ;;
+            *)
+              echo "ERROR: unsupported Linux AppImage architecture: ${{ matrix.arch }}"
+              exit 1
+              ;;
+          esac
+          REPOSITORY="${GITHUB_REPOSITORY#*/}"
+          # The embedded filename is matched against the assets of whichever
+          # release is "latest" when an installed AppImage checks for updates, so
+          # it must not name this build's version: a 0.7.1 AppImage asking for
+          # DashBeam_0.7.1_amd64.AppImage.zsync would never find the 0.7.2
+          # sidecar that replaced it. "*" is a wildcard in this field.
+          APPIMAGE_SIDECAR_PATTERN="DashBeam_*_${APPIMAGE_RELEASE_ARCH}.AppImage.zsync"
+          LDAI_UPDATE_INFORMATION="gh-releases-zsync|${GITHUB_REPOSITORY_OWNER}|${REPOSITORY}|latest|${APPIMAGE_SIDECAR_PATTERN}"
+          {
+            echo "LDAI_UPDATE_INFORMATION=${LDAI_UPDATE_INFORMATION}"
+            echo "APPIMAGE_EXPECTED_SIDECAR=DashBeam_${VERSION}_${APPIMAGE_RELEASE_ARCH}.AppImage.zsync"
+          } >> "$GITHUB_ENV"
+
+      # Without the key Tauri silently builds an unsigned RPM, which rpm 6
+      # (Fedora 45+) refuses to install. Key: a dedicated sign-only RSA key
+      # (`gpg --quick-gen-key "DashBeam RPM Signing" rsa4096 sign 0`), stored as
+      # `gpg --armor --export-secret-keys`. Keep it stable across releases.
+      - name: Require RPM signing key (ubuntu only)
+        if: contains(matrix.platform, 'ubuntu')
+        shell: bash
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          RPM_SIGNING_KEY_PASSPHRASE: ${{ secrets.RPM_SIGNING_KEY_PASSPHRASE }}
+        run: |
+          if [ -z "$RPM_SIGNING_KEY" ] || [ -z "$RPM_SIGNING_KEY_PASSPHRASE" ]; then
+            echo "ERROR: RPM_SIGNING_KEY and RPM_SIGNING_KEY_PASSPHRASE secrets are required"
+            exit 1
+          fi
+
       # Retries only help transient latest.json upload races. Keep low — each attempt
       # re-runs the full tauri build (wasm + frontend + rust + bundles), which turned a
       # deterministic WiX/MSI failure into ~40+ minutes of useless rebuilds.
@@ -299,6 +348,9 @@ jobs:
           TAURI_SIGNING_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_KEY_PASSWORD }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_LINUX_AYATANA_APPINDICATOR: ${{ contains(matrix.platform, 'ubuntu') && '1' || '' }}
+          # ASCII-armored secret key; the bundler signs the RPM in place.
+          TAURI_SIGNING_RPM_KEY: ${{ contains(matrix.platform, 'ubuntu') && secrets.RPM_SIGNING_KEY || '' }}
+          TAURI_SIGNING_RPM_KEY_PASSPHRASE: ${{ contains(matrix.platform, 'ubuntu') && secrets.RPM_SIGNING_KEY_PASSPHRASE || '' }}
         with:
           projectPath: ./src-tauri
           tauriScript: 'pnpm run tauri'
@@ -309,6 +361,50 @@ jobs:
           prerelease: false
           uploadUpdaterJson: true
           retryAttempts: 2
+
+      # The public key is derived from the signing secret, so the published key
+      # always matches what signed the RPM. Users import it with `rpm --import`.
+      - name: Verify RPM signature and upload public key (ubuntu only)
+        if: contains(matrix.platform, 'ubuntu')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          WORK="$(mktemp -d)"
+          trap 'rm -rf "$WORK"' EXIT
+          export GNUPGHOME="$WORK/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$RPM_SIGNING_KEY" | gpg --batch --quiet --import
+          if [ "$(gpg --batch --with-colons --list-keys | grep -c '^pub:')" -ne 1 ]; then
+            echo "ERROR: RPM_SIGNING_KEY must contain exactly one key"
+            exit 1
+          fi
+          PUBKEY="$WORK/RPM-GPG-KEY-dashbeam"
+          gpg --batch --armor --export > "$PUBKEY"
+
+          RPMDB="$WORK/rpmdb"
+          rpm --dbpath "$RPMDB" --initdb
+          rpmkeys --dbpath "$RPMDB" --import "$PUBKEY"
+
+          shopt -s nullglob
+          RPMS=(src-tauri/target/release/bundle/rpm/*.rpm)
+          if [ "${#RPMS[@]}" -eq 0 ]; then
+            echo "ERROR: no RPM found in src-tauri/target/release/bundle/rpm"
+            exit 1
+          fi
+          for RPM in "${RPMS[@]}"; do
+            OUT="$(rpmkeys --dbpath "$RPMDB" --checksig "$RPM" 2>&1 || true)"
+            echo "$OUT"
+            if ! grep -q 'signatures OK' <<< "$OUT"; then
+              echo "ERROR: $RPM is not signed by the release key"
+              exit 1
+            fi
+          done
+
+          gh release upload "$GITHUB_REF_NAME" "$PUBKEY" --clobber
 
       - name: Package Windows portable ZIP
         if: matrix.platform == 'windows-latest'
@@ -330,6 +426,59 @@ jobs:
           RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
         run: node scripts/patch-linux-deb.js
 
+      - name: Verify and upload Linux AppImage update sidecar
+        if: contains(matrix.platform, 'ubuntu')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="$GITHUB_REF_NAME"
+          export GH_REPO="$GITHUB_REPOSITORY"
+          shopt -s nullglob
+          # appimagetool runs zsyncmake from linuxdeploy's cwd, so its sidecar never
+          # lands in the bundle dir. Generate it beside the final AppImage instead.
+          APPIMAGES=(src-tauri/target/release/bundle/appimage/*.AppImage)
+          if [ "${#APPIMAGES[@]}" -ne 1 ]; then
+            echo "ERROR: expected exactly one Linux AppImage, found ${#APPIMAGES[@]}"
+            exit 1
+          fi
+          rm -f src-tauri/target/release/bundle/appimage/*.AppImage.zsync
+          zsyncmake -u "$(basename "${APPIMAGES[0]}")" -o "${APPIMAGES[0]}.zsync" "${APPIMAGES[0]}"
+          SIDECARS=(src-tauri/target/release/bundle/appimage/*.AppImage.zsync)
+          if [ "${#SIDECARS[@]}" -ne 1 ]; then
+            echo "ERROR: expected exactly one Linux AppImage zsync sidecar, found ${#SIDECARS[@]}"
+            exit 1
+          fi
+
+          SIDECAR="${SIDECARS[0]}"
+          APPIMAGE="${SIDECAR%.zsync}"
+          SIDECAR_NAME="$(basename "$SIDECAR")"
+          if [ ! -f "$APPIMAGE" ] || [ "$SIDECAR_NAME" != "$APPIMAGE_EXPECTED_SIDECAR" ]; then
+            echo "ERROR: expected $APPIMAGE_EXPECTED_SIDECAR beside its AppImage, found $SIDECAR_NAME"
+            exit 1
+          fi
+
+          # The asset has to stay reachable by the pattern the AppImage carries,
+          # or the update check resolves "latest" and then matches nothing.
+          SIDECAR_PATTERN="${LDAI_UPDATE_INFORMATION##*|}"
+          case "$SIDECAR_NAME" in
+            $SIDECAR_PATTERN) ;;
+            *)
+              echo "ERROR: $SIDECAR_NAME is not matched by $SIDECAR_PATTERN"
+              exit 1
+              ;;
+          esac
+
+          UPD_INFO_DUMP="$(readelf --string-dump=.upd_info "$APPIMAGE")"
+          mapfile -t EMBEDDED_UPD_INFO < <(sed -n 's/^[[:space:]]*\[[^]]*\][[:space:]]*//p' <<< "$UPD_INFO_DUMP")
+          if [ "${#EMBEDDED_UPD_INFO[@]}" -ne 1 ] || [ "${EMBEDDED_UPD_INFO[0]}" != "$LDAI_UPDATE_INFORMATION" ]; then
+            echo "ERROR: AppImage .upd_info does not exactly match LDAI_UPDATE_INFORMATION"
+            exit 1
+          fi
+
+          gh release upload "$RELEASE_TAG" "$SIDECAR" --clobber
+
   android-release-apks:
     name: Android release APKs
     needs: prepare-release
@@ -349,7 +498,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
-          node-version: '24.x'
+          node-version-file: '.nvmrc'
           cache: pnpm
 
       - name: Set up JDK 17
@@ -414,12 +563,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Only the sideloaded APKs check GitHub for a newer release. The Play
+      # AAB must not: Play forbids an app updating itself outside Play, and
+      # Play App Signing re-signs it, so its users could not install these
+      # APKs over their copy anyway. `android-aab.yml` deliberately omits it.
       - name: Build release APKs (universal + per-ABI)
         env:
           ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_APK_PROFILES: universal,arm64,armv7
+          VITE_ANDROID_UPDATE_CHECK: 'true'
         run: pnpm run android:build:release
 
       - name: Upload Android APKs to GitHub release
@@ -446,7 +600,7 @@ jobs:
               ls -la "$(dirname "$APK")" 2>&1 || true
               exit 1
             fi
-            RENAME="AltSendme-${TAG}-${variant}.apk"
+            RENAME="DashBeam-${TAG}-${variant}.apk"
             cp "$APK" "$RENAME"
             echo "Uploading $RENAME to release $TAG"
             ASSET_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
@@ -475,7 +629,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
-          node-version: '24.x'
+          node-version-file: '.nvmrc'
           cache: pnpm
 
       - name: Set up Rust (WASM)

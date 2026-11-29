@@ -1,5 +1,5 @@
 {
-	"appTitle": "AltSendme",
+	"appTitle": "DashBeam",
 	"send": "Gönder",
 	"webPreview": {
 		"banner": "Önizleme modu - dosya aktarımı masaüstü uygulaması gerektirir.",
@@ -13,7 +13,7 @@
 		"github": "GitHub",
 		"linksLabel": "Masaüstü uygulaması ve proje bağlantıları",
 		"notice": "Web sürümü doğrudan bağlantıları desteklemez - trafik şifreli genel relay'ler üzerinden yönlendirilir ve hızlar sınırlanır. Dosyalarınız yine de şifreli kalır. Daha iyi bir deneyim için masaüstü/CLI uygulamasını veya özel relay'leri kullanın.",
-		"platforms": "AltSendme masaüstü, Android, CLI ve web olarak kullanılabilir.",
+		"platforms": "DashBeam masaüstü, Android, CLI ve web olarak kullanılabilir.",
 		"website": "Web sitesi"
 	},
 	"receive": "Al",
@@ -39,7 +39,7 @@
 		"startSharing": "Paylaşımı Başlat",
 		"startingShare": "Paylaşım Başlatılıyor...",
 		"stopSharing": "Paylaşımı Durdur",
-		"shareThisTicket": "Bu anahtarı paylaş:",
+		"shareThisTicket": "Tek seferlik paylaşım anahtarı",
 		"sendThisTicket": "Bu anahtarı dosyanızı alacak kişiye gönderin",
 		"keepAppOpen": "Başkaları dosyalarınızı indirirken bu uygulamayı açık tutun",
 		"fileLabel": "Dosya:",
@@ -62,6 +62,30 @@
 		"addMoreFolders": "Daha fazla klasör ekle",
 		"multipleItemsSelected": "{{firstName}} ve {{count}} tane daha",
 		"removeFromSelection": "Seçimden kaldır",
+		"itemCount": "{{count}} öğe",
+		"calculatingSize": "Boyut hesaplanıyor…",
+		"sizeUnavailable": "Boyut alınamadı",
+		"reviewFiles": "Dosyaları incele",
+		"searchFiles": "Dosya ara",
+		"noMatches": "Aramanızla eşleşen dosya yok.",
+		"sortLabel": "Sıralama",
+		"sortAdded": "Eklenme sırası",
+		"sortName": "Ad",
+		"sortSize": "Önce en büyük",
+		"removedItem": "{{name}} kaldırıldı",
+		"removeItem": "Kaldır: {{name}}",
+		"selectionCleared": "Seçim temizlendi",
+		"removeAll": "Tümünü kaldır",
+		"addMore": "Daha fazla ekle",
+		"categories": {
+			"folders": "Klasörler",
+			"photos": "Fotoğraflar",
+			"videos": "Videolar",
+			"audio": "Ses",
+			"documents": "Belgeler",
+			"archives": "Arşivler",
+			"other": "Diğer"
+		},
 		"copyToClipboard": "Panoya kopyala",
 		"description": "Açıklama (isteğe bağlı)",
 		"broadcastMode": {
@@ -102,16 +126,19 @@
 		},
 		"sharingActive": {
 			"devices": {
-				"emptyHint": "Ayarlar'da cihazları eşleştirin, ardından bağlantı olmadan göndermek için buraya dönün.",
+				"emptyHint": "Pair devices in Settings, or send to a nearby device below.",
 				"emptyTitle": "Henüz eşleştirilmiş cihaz yok",
-				"hint": "Bir cihaz seçin - kabul edildiğinde aktarım başlar.",
+				"hint": "Choose a paired or nearby device - the transfer starts when they accept.",
 				"manageInSettings": "Ayarlar'da cihaz eşleştir",
 				"nodeUnavailable": "Cihaza gönderme şu anda kullanılamıyor. Diğer sekmeden tek seferlik aktarımı kullanabilirsiniz.",
 				"searchNoResults": "Aramanızla eşleşen eşleştirilmiş cihaz yok.",
 				"searchPlaceholder": "Eşleştirilmiş cihazlarda ara",
-				"title": "Eşleştirilmiş cihaza gönder"
+				"title": "Send to a device",
+				"pairedSection": "Paired",
+				"nearbySection": "Nearby - Pair & Send",
+				"nearbyEmpty": "No devices nearby."
 			},
-			"devicesButton": "Eşleştirilmiş cihaza gönder",
+			"devicesButton": "Send to a device",
 			"link": {
 				"hint": "Bu bağlantıya sahip herkes dosyalarınızı alabilir.",
 				"transferInProgress": "Aktarım devam ediyor - ayrıntılar için tek seferlik aktarımı açın.",
@@ -127,7 +154,7 @@
 		"noFolderSelected": "Klasör seçilmedi",
 		"conflictsMore": "... ve {{count}} tane daha",
 		"pasteTicket": "Anahtarı buraya yapıştırın:",
-		"ticketPlaceholder": "AltSendme alma anahtarı...",
+		"ticketPlaceholder": "DashBeam alma anahtarı...",
 		"howToReceive": "Dosya nasıl alınır",
 		"instruction1": "Gönderici çevrimiçi olmalı ve dosya paylaşıyor olmalı",
 		"instruction2": "Göndericiden bir anahtar alın",
@@ -160,7 +187,12 @@
 		"receiveFromPairedDescription": "{{sender}} size {{count}} dosya göndermek istiyor ({{size}}). İndirmeyi başlatmak için kabul edin.",
 		"receiveFromPairedDescriptionNoSize": "{{sender}} size {{count}} dosya göndermek istiyor. İndirmeyi başlatmak için kabul edin.",
 		"receiveFromPairedTitle": "Eşleştirilmiş cihazdan gelen dosya",
-		"saveLocation": "Kayıt konumu:"
+		"saveLocation": "Kayıt konumu:",
+		"nearbyPairRequest": {
+			"title": "Pairing request",
+			"description": "{{sender}} wants to pair with this device.",
+			"descriptionWithType": "{{sender}} ({{deviceType}}) wants to pair with this device."
+		}
 	},
 	"transfer": {
 		"progress": "Transfer Süreci",
@@ -209,10 +241,10 @@
 		"navItems": {
 			"appearance": "Tema ve dil",
 			"general": "Genel",
-			"relay": "Relay",
 			"network": "Ağ",
 			"notification": "Bildirimler",
-			"devices": "Cihazlar"
+			"devices": "Cihazlar",
+			"infra": "Infra"
 		},
 		"theme": {
 			"description": "Tercih ettiğiniz temayı seçin",
@@ -248,7 +280,7 @@
 				},
 				"contextMenu": {
 					"label": "Gezgin bağlam menüsü",
-					"description": "Windows Gezgini sağ tık menüsüne «AltSendme ile gönder» ekle"
+					"description": "Windows Gezgini sağ tık menüsüne «DashBeam ile gönder» ekle"
 				}
 			},
 			"broadcast": {
@@ -262,11 +294,11 @@
 		"network": {
 			"relay": {
 				"title": "Relay sunucuları",
-				"description": "AltSendme'nin NAT geçişi ve şifreli yedek bağlantılar için hangi iroh relay sunucularını kullandığını kontrol edin.",
+				"description": "DashBeam'nin NAT geçişi ve şifreli yedek bağlantılar için hangi iroh relay sunucularını kullandığını kontrol edin.",
 				"modeDefault": "Otomatik (genel relay)",
 				"modeDefaultDesc": "Varsayılan genel iroh relay'lerini kullanır. Çoğu kullanıcı için en iyisi.",
 				"modeCustom": "Özel (self-hosted)",
-				"modeCustomDesc": "Kendi relay sunucularınızı kullanın. Proje deposundaki deploy/relay'e bakın.",
+				"modeCustomDesc": "Kendi relay sunucularınızı kullanın. Bakın:",
 				"modeDisabled": "Devre dışı",
 				"modeDisabledDesc": "Relay kullanma. Yalnızca doğrudan bağlantılar; katı NAT'ta başarısız olabilir.",
 				"urlsLabel": "Relay URL'leri",
@@ -298,13 +330,39 @@
 				"confirmCustomTitle": "Özel relay'ler kullanılsın mı?",
 				"confirmCustomDescription": "Kendi barındırdığınız özel relay'leri kullanmayı seçtiniz. Özel relay'lerinize ulaşılamazsa, aktarımlar otomatik olarak genel relay'lere geri döner ve bilgilendirilirsiniz. Relay'ler yalnızca cihazlarınızın zorlu ağ koşullarında bağlanmasına yardımcı olur ve aktarımlarınız her zaman uçtan uca şifreli kalır.",
 				"confirmContinue": "Devam et",
-				"confirmCustomDescriptionWithPolicy": "Özel self-hosted relay kullanmayı seçtiniz. Erişilemezlerse AltSendme, Relay ayarlarında seçilen yedek ilkeyi uygular. Relay'ler yalnızca cihazlarınızın zor ağ koşullarında bağlanmasına yardımcı olur; aktarımlarınız her zaman uçtan uca şifreli kalır.",
+				"confirmCustomDescriptionWithPolicy": "Özel self-hosted relay kullanmayı seçtiniz. Erişilemezlerse DashBeam, Relay ayarlarında seçilen yedek ilkeyi uygular. Relay'ler yalnızca cihazlarınızın zor ağ koşullarında bağlanmasına yardımcı olur; aktarımlarınız her zaman uçtan uca şifreli kalır.",
 				"fallbackDescription": "Özel relay'inize ulaşılamadığında ne olacağını seçin.",
 				"fallbackLabel": "Yedek ilke",
 				"fallbackPublic": "Gerekirse genel relay'leri kullan",
 				"fallbackPublicDesc": "Özel relay'lere ulaşılamadığında genel iroh relay'lerine geç.",
 				"fallbackStrict": "Özel relay'lerde kal",
-				"fallbackStrictDesc": "Genel relay'lere geçmek yerine aktarım başarısız olsun. Özel kurulumlar için en iyisi."
+				"fallbackStrictDesc": "Genel relay'lere geçmek yerine aktarım başarısız olsun. Özel kurulumlar için en iyisi.",
+				"docsLink": "infra/relay"
+			},
+			"discovery": {
+				"title": "Keşif sunucusu",
+				"description": "Cihazların genel anahtar (pkarr) ile birbirini nasıl bulacağını kontrol eder. Relay’lerden ayrıdır ve yalnızca uç nokta keşfini etkiler.",
+				"modeDefault": "Otomatik (genel keşif)",
+				"modeDefaultDesc": "iroh’un varsayılan genel keşif sunucularını kullanır. Çoğu kullanıcı için en iyisi.",
+				"modeCustom": "Özel (self-hosted)",
+				"modeCustomDesc": "Cihaz adreslerini kendi pkarr sunucunuz üzerinden HTTPS ile yayınlayın ve çözün. Bakın:",
+				"docsLink": "infra/dns",
+				"urlLabel": "Keşif (pkarr) URL’si",
+				"urlDescription": "Keşif sunucunuzun HTTPS pkarr uç noktası, örn. https://dns.example.com/pkarr.",
+				"urlInvalidHint": "Geçerli bir HTTPS URL girin",
+				"urlVerified": "Doğrulandı",
+				"dnsOriginLabel": "DNS origin (isteğe bağlı)",
+				"dnsOriginDescription": "Gerçek DNS çözümlemesi (DnsAddressLookup) için ana bilgisayar adı, örn. example.com. Sunucuda 53 numaralı bağlantı noktasında yetkili DNS ve NS yetkilendirmesi gerekir. Yalnızca HTTPS çözümlemesi için boş bırakın.",
+				"dnsOriginInvalidHint": "example.com gibi bir ana bilgisayar adı girin veya boş bırakın",
+				"privacyNote": "Tamamen özel bir kurulum için gönderici ve alıcı cihazlarda aynı keşif URL’sini (ve ayarlandıysa aynı DNS origin’i) yapılandırın.",
+				"testConnection": "Bağlantıyı test et",
+				"verifySuccess": "Keşif bağlantısı OK",
+				"verifySuccessDesc": "{{url}}\nbaşarıyla doğrulandı ({{latency}} ms).",
+				"verifySuccessDescGeneric": "Yapılandırılan keşif sunucusuna başarıyla yayınlandı.",
+				"verifyFailed": "Keşif bağlantısı başarısız",
+				"confirmCustomTitle": "Özel keşif kullanılsın mı?",
+				"confirmCustomDescription": "Özel, kendi barındırdığınız bir keşif sunucusu seçtiniz. Cihazların genel anahtarla birbirini bulabilmesi için gönderici ve alıcının aynı keşif URL’sini (ve ayarlandıysa aynı DNS origin’i) kullanması gerekir. Keşif yalnızca uç noktaları bulmaya yardımcı olur; aktarımlarınız uçtan uca şifreli kalır.",
+				"confirmContinue": "Devam et"
 			}
 		},
 		"devices": {
@@ -353,7 +411,13 @@
 			"thisDevice": "Bu cihaz",
 			"thisDeviceHint": "Eşleştirdiğiniz cihazlara gösterilen ad. İşletim sistemi ve cihaz türü otomatik algılanır.",
 			"title": "Eşleştirilmiş cihazlar",
-			"unpairedHint": "Bu cihaz eşleştirmeyi kaldırdı. Listenizden silin."
+			"unpairedHint": "Bu cihaz eşleştirmeyi kaldırdı. Listenizden silin.",
+			"nearby": {
+				"hint": "Devices on your local network that aren't paired yet. Pair here, or start a share and use Send to a device for files.",
+				"pair": "Pair",
+				"pairing": "Pairing…",
+				"pairDeclined": "{{name}} declined the pairing request"
+			}
 		}
 	},
 	"updater": {

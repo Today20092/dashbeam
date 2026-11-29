@@ -1,14 +1,34 @@
-import { CheckCircle, Copy, MonitorSmartphone } from 'lucide-react'
+import {
+	CheckCircle,
+	Copy,
+	MonitorSmartphone,
+	QrCode,
+	Share2,
+} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import QRCode from 'react-qr-code'
 import { useTranslation } from '../../i18n/react-i18next-compat'
+import { IS_MOBILE, IS_WEB } from '../../lib/platform'
+import {
+	buildReceiveLink,
+	formatReceiveShareMessage,
+} from '../../lib/receive-link'
+import { randomUUID, copyTextToClipboard } from '../../lib/utils'
+import { useAppSettingStore } from '../../store/app-setting'
 import type { TransferProgress } from '../../types/transfer'
 import { PulseAnimation } from '../common/PulseAnimation'
 import { TransferProgressBar } from '../common/TransferProgressBar'
 import { Button } from '../ui/button'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogTitle,
+} from '../ui/dialog'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import { Label } from '../ui/label'
 import { Switch } from '../ui/switch'
 import { toastManager } from '../ui/toast'
-import { useAppSettingStore } from '../../store/app-setting'
 import { SharingActiveHeader } from './SharingActiveHeader'
 
 interface ShareLinkPanelProps {
@@ -74,6 +94,10 @@ export function ShareLinkPanel({
 		? clampedProgress || defaultProgress
 		: null
 
+	const receiveLink = ticket
+		? buildReceiveLink(ticket, IS_WEB ? window.location.origin : undefined)
+		: ''
+
 	return (
 		<div className="flex flex-col gap-5 px-3 pt-3 sm:gap-4 sm:px-0 sm:pt-0">
 			<SharingActiveHeader
@@ -92,7 +116,7 @@ export function ShareLinkPanel({
 					isTransporting={isTransporting && !isBroadcastMode}
 					hasActiveConnections={isBroadcastMode && activeConnectionCount > 0}
 					size={140}
-					className="flex items-center justify-center max-sm:size-[88px]!"
+					className="flex items-center justify-center max-sm:size-[140px]!"
 				/>
 
 				<p className="text-xs text-center text-muted-foreground">
@@ -103,6 +127,7 @@ export function ShareLinkPanel({
 					<div className="w-full space-y-3 mt-2 sm:mt-0">
 						<TicketDisplay
 							ticket={ticket}
+							receiveLink={receiveLink}
 							copySuccess={copySuccess}
 							onCopyTicket={onCopyTicket}
 							isBroadcastMode={isBroadcastMode}
@@ -142,6 +167,7 @@ export function ShareLinkPanel({
 
 interface TicketDisplayProps {
 	ticket: string
+	receiveLink: string
 	copySuccess: boolean
 	onCopyTicket: () => Promise<void>
 	isBroadcastMode: boolean
@@ -150,20 +176,31 @@ interface TicketDisplayProps {
 
 function TicketDisplay({
 	ticket,
+	receiveLink,
 	copySuccess,
 	onCopyTicket,
 	isBroadcastMode,
 	onSetBroadcast,
 }: TicketDisplayProps) {
 	const { t } = useTranslation()
+	const [linkCopySuccess, setLinkCopySuccess] = useState(false)
+	const [qrDialogOpen, setQrDialogOpen] = useState(false)
+	const linkCopyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const showBroadcastToggle = useAppSettingStore(
 		(state) => state.showBroadcastToggle
+	)
+
+	useEffect(
+		() => () => {
+			if (linkCopyTimer.current) clearTimeout(linkCopyTimer.current)
+		},
+		[]
 	)
 
 	const handleBroadcastChange = (next: boolean) => {
 		onSetBroadcast(next)
 		if (next) {
-			const toastId = crypto.randomUUID()
+			const toastId = randomUUID()
 			toastManager.add({
 				title: t('common:sender.broadcastMode.on.label'),
 				id: toastId,
@@ -182,6 +219,48 @@ function TicketDisplay({
 			}, 5000)
 		}
 	}
+
+	const canNativeShare =
+		typeof navigator !== 'undefined' &&
+		typeof navigator.share === 'function' &&
+		(IS_MOBILE ||
+			(IS_WEB &&
+				(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+					(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))))
+
+	const shareTicket = async () => {
+		const url = receiveLink
+		const intro = t('common:sender.shareMessageIntro')
+		const shareMessage = formatReceiveShareMessage(intro, url)
+		try {
+			if (canNativeShare) {
+				// `url` stays its own field so the share target renders a preview.
+				await navigator.share({ title: intro, text: intro, url })
+			} else {
+				await copyTextToClipboard(shareMessage)
+				setLinkCopySuccess(true)
+				if (linkCopyTimer.current) clearTimeout(linkCopyTimer.current)
+				linkCopyTimer.current = setTimeout(
+					() => setLinkCopySuccess(false),
+					2000
+				)
+			}
+		} catch (error) {
+			if ((error as DOMException).name !== 'AbortError') {
+				console.error('Failed to share receive link:', error)
+				toastManager.add({
+					title: t('common:errors.sharingFailed'),
+					description: String(error),
+					type: 'error',
+				})
+			}
+		}
+	}
+
+	const actionButtonStyle = (active: boolean) => ({
+		backgroundColor: active ? 'var(--app-primary)' : 'var(--color-foreground)',
+		border: '1px solid var(--border)',
+	})
 
 	return (
 		<div className="w-full space-y-2.5">
@@ -214,13 +293,34 @@ function TicketDisplay({
 					<Button
 						type="button"
 						size="icon-xs"
+						onClick={() => setQrDialogOpen(true)}
+						style={actionButtonStyle(false)}
+						title={t('common:sender.showReceiveQr')}
+					>
+						<QrCode className="h-3.5 w-3.5" />
+					</Button>
+					<Button
+						type="button"
+						size="icon-xs"
+						onClick={() => void shareTicket()}
+						style={actionButtonStyle(linkCopySuccess)}
+						title={t(
+							canNativeShare
+								? 'common:sender.shareReceiveLink'
+								: 'common:sender.copyReceiveLink'
+						)}
+					>
+						{linkCopySuccess ? (
+							<CheckCircle className="h-3.5 w-3.5" />
+						) : (
+							<Share2 className="h-3.5 w-3.5" />
+						)}
+					</Button>
+					<Button
+						type="button"
+						size="icon-xs"
 						onClick={onCopyTicket}
-						style={{
-							backgroundColor: copySuccess
-								? 'var(--app-primary)'
-								: 'var(--color-foreground)',
-							border: '1px solid var(--border)',
-						}}
+						style={actionButtonStyle(copySuccess)}
 						title={t('common:sender.copyToClipboard')}
 					>
 						{copySuccess ? (
@@ -231,6 +331,24 @@ function TicketDisplay({
 					</Button>
 				</InputGroupAddon>
 			</InputGroup>
+
+			<Dialog open={qrDialogOpen} onOpenChange={setQrDialogOpen}>
+				<DialogContent className="max-w-sm" showCloseButton={false} centered>
+					<div className="flex flex-col items-center gap-4 p-8 text-center">
+						<DialogTitle>{t('common:sender.receiveQrTitle')}</DialogTitle>
+						<div className="rounded-xl bg-white p-3 shadow-sm">
+							<QRCode
+								value={receiveLink}
+								size={220}
+								title={t('common:sender.scanToReceive')}
+							/>
+						</div>
+						<DialogDescription>
+							{t('common:sender.scanToReceive')}
+						</DialogDescription>
+					</div>
+				</DialogContent>
+			</Dialog>
 		</div>
 	)
 }

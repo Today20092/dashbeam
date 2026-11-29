@@ -1,6 +1,6 @@
-import type { AlertDialogState } from './ui'
-import type { TransferProgress } from './transfer'
 import type { PairedDevice } from '@/lib/pairing-api'
+import type { TransferProgress } from './transfer'
+import type { AlertDialogState } from './ui'
 
 export interface SharingState {
 	isSharing: boolean
@@ -43,6 +43,7 @@ export interface SharingControlsProps {
 	isNodeStatusPending?: boolean
 	pairedInviteStatus?: Record<string, 'sending' | 'sent' | 'failed'>
 	onInvitePairedDevice?: (endpointId: string) => Promise<boolean>
+	onInviteNearbyDevice?: (endpointId: string) => Promise<boolean>
 	onStartSharing: () => Promise<void>
 	onStopSharing: () => Promise<void>
 	onCopyTicket: () => Promise<void>
@@ -73,8 +74,11 @@ export interface DropzoneProps {
 	onToggleFullPath: () => void
 	onAddFiles: () => Promise<void>
 	onAddFolders: () => Promise<void>
-	onRemoveSelectedPath: (path: string) => void
+	onRemoveSelectedPaths: (paths: string[]) => void
 	onClearSelection: () => void
+	/** Open the file picker when the empty dropzone is clicked. */
+	onEmptyClick?: () => void | Promise<void>
+	onRestoreSelectedPaths: (paths: string[]) => void
 	dropzoneDragProps?: DropzoneDragProps
 }
 
