@@ -24,6 +24,8 @@ export interface SenderStore {
 	isBroadcastMode: boolean
 	alertDialog: AlertDialogState
 	activeConnectionCount: number
+	/** Paired device to offer the next share to without asking (share-sheet shortcut or Resume). */
+	pendingSendTarget: string | null
 
 	// Actions
 	setViewState: (state: SenderViewState) => void
@@ -42,6 +44,7 @@ export interface SenderStore {
 	toggleBroadcastMode: () => void
 	setAlertDialog: (dialog: AlertDialogState) => void
 	setActiveConnectionCount: (count: number) => void
+	setPendingSendTarget: (endpointId: string | null) => void
 	showAlert: (title: string, description: string, type?: AlertType) => void
 	closeAlert: () => void
 
@@ -57,6 +60,8 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	selectedPaths: [],
 	selectedPath: null,
 	pathType: null,
+	pendingSendTarget: null,
+	setPendingSendTarget: (pendingSendTarget) => set({ pendingSendTarget }),
 	thumbnailUrl: null,
 	transferMetadata: null,
 	transferProgress: null,

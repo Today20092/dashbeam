@@ -11,8 +11,11 @@ import {
 	isPairedDeviceActive,
 	listPairedDevices,
 	type PairedDevice,
+	sortPairedDevicesForList,
 } from '@/lib/pairing-api'
-import { IS_PAIRING_CAPABLE } from '@/lib/platform'
+import { IS_ANDROID, IS_PAIRING_CAPABLE } from '@/lib/platform'
+import { getPairedSendCounts } from '@/lib/paired-send-counts'
+import { setShareTargets } from '@/plugins/nativeUtils'
 import { invoke, listen, type UnlistenFn } from '@/lib/platform-api'
 import { mergeRestoredPaths } from '@/lib/selection-summary'
 import {
@@ -27,6 +30,10 @@ import { getDiscoveryConfigArg } from '../lib/discovery'
 import { getRelayConfigArg } from '../lib/relay'
 import { copyTextToClipboard } from '../lib/utils'
 import { useSenderStore } from '../store/sender-store'
+import {
+	type UnfinishedSend,
+	useUnfinishedSendsStore,
+} from '../store/unfinished-sends-store'
 import type { TransferMetadata, TransferProgress } from '../types/transfer'
 import type { AlertType } from '../types/ui'
 import {
@@ -80,6 +87,22 @@ export interface UseSenderReturn {
 	showAlert: (title: string, description: string, type?: AlertType) => void
 	closeAlert: () => void
 	resetForNewTransfer: () => Promise<void>
+	resumeSend: (send: UnfinishedSend) => void
+}
+
+/** Keeps the current selection as a paused or failed send so it can be offered again. */
+function recordUnfinished(
+	status: UnfinishedSend['status'],
+	offeredTo: { id: string; name: string } | null
+) {
+	const paths = useSenderStore.getState().selectedPaths
+	if (!paths.length) return
+	useUnfinishedSendsStore.getState().add({
+		paths,
+		endpointId: offeredTo?.id ?? null,
+		deviceName: offeredTo?.name ?? null,
+		status,
+	})
 }
 
 export function useSender(): UseSenderReturn {
@@ -154,6 +177,25 @@ export function useSender(): UseSenderReturn {
 		void refreshPairedDevices()
 	}, [refreshPairedDevices])
 
+	// Most-used paired devices become direct targets in the Android share sheet.
+	// Keyed on ids and names so presence updates don't republish.
+	const shareTargetsKey = JSON.stringify(
+		IS_ANDROID
+			? sortPairedDevicesForList(
+					pairedDevices.filter(isPairedDeviceActive),
+					getPairedSendCounts()
+				).map((d) => ({ id: d.endpoint_id, name: d.display_name }))
+			: []
+	)
+	useEffect(() => {
+		// shortcut: an empty list is skipped so the pre-load [] doesn't wipe shortcuts; unpairing the
+		// last device leaves its shortcut until the next pairing change (it then fails to invite).
+		if (!IS_ANDROID || shareTargetsKey === '[]') return
+		setShareTargets(JSON.parse(shareTargetsKey)).catch((error) =>
+			console.warn('Failed to publish share targets:', error)
+		)
+	}, [shareTargetsKey])
+
 	useEffect(() => {
 		if (!ticket) {
 			setPairedInviteStatus({})
@@ -176,6 +218,9 @@ export function useSender(): UseSenderReturn {
 	> | null>(null)
 	const wasManuallyStoppedRef = useRef(false)
 	const selectedPathRef = useRef<string | null>(null)
+	/** Paired device the current share was offered to; recorded with a paused or failed send. */
+	const offeredToRef = useRef<{ id: string; name: string } | null>(null)
+
 	const pathTypeRef = useRef<'file' | 'directory' | null>(null)
 
 	useEffect(() => {
@@ -520,6 +565,8 @@ export function useSender(): UseSenderReturn {
 					? endTime - transferStartTimeRef.current
 					: 0
 
+				recordUnfinished('failed', offeredToRef.current)
+
 				if (pathToUse) {
 					const fileName = pathToUse.split('/').pop() || 'Unknown'
 					const itemCount = storeState.selectedPaths.length
@@ -665,6 +712,7 @@ export function useSender(): UseSenderReturn {
 	}
 
 	const startSharing = async () => {
+		const selectedPaths = useSenderStore.getState().selectedPaths
 		if (!selectedPaths.length) {
 			console.warn(
 				'[useSender] startSharing: no selectedPaths, returning early'
@@ -680,6 +728,7 @@ export function useSender(): UseSenderReturn {
 			transferStartTimeRef.current = null
 			wasManuallyStoppedRef.current = false
 			latestProgressRef.current = null
+			offeredToRef.current = null
 
 			setIsLoading(true)
 			const result = await invoke<string>('send_items', {
@@ -691,6 +740,7 @@ export function useSender(): UseSenderReturn {
 			setViewState('SHARING')
 		} catch (error) {
 			console.error('[useSender] startSharing: failed:', error)
+			useSenderStore.getState().setPendingSendTarget(null)
 			showAlert(
 				t('common:errors.sharingFailed'),
 				isWebPreviewError(error)
@@ -709,6 +759,7 @@ export function useSender(): UseSenderReturn {
 	const stopSharing = async () => {
 		// Always disable broadcast mode when stopping
 		setIsBroadcastMode(false)
+		useSenderStore.getState().setPendingSendTarget(null)
 
 		try {
 			const wasActiveTransfer =
@@ -774,6 +825,13 @@ export function useSender(): UseSenderReturn {
 				})
 				return
 			}
+
+			// Stopping mid-transfer, or after offering to a device that never finished
+			// (often stuck connecting), keeps the selection so it can be resumed.
+			if (wasActiveTransfer || offeredToRef.current) {
+				recordUnfinished('paused', offeredToRef.current)
+			}
+			offeredToRef.current = null
 
 			await invoke('stop_sharing')
 
@@ -862,6 +920,7 @@ export function useSender(): UseSenderReturn {
 			)
 			if (delivered) {
 				setInviteStatus(endpointId, 'sent')
+				offeredToRef.current = { id: endpointId, name: deviceName }
 				toastManager.add({
 					title: t('common:sender.pairedDevices.inviteSentTo', {
 						name: deviceName,
@@ -966,6 +1025,38 @@ export function useSender(): UseSenderReturn {
 		}
 	}
 
+	/** Offers a paused or failed send again; the receiver resumes from what it already has. */
+	const resumeSend = (send: UnfinishedSend) => {
+		useUnfinishedSendsStore.getState().remove(send.id)
+		setSelectedPaths(send.paths)
+		syncPathType()
+		setPendingSendTarget(send.endpointId)
+		if (!send.endpointId) void startSharing()
+	}
+
+	// A share aimed at a device (share-sheet shortcut or Resume) starts and offers itself.
+	const pendingSendTarget = useSenderStore((s) => s.pendingSendTarget)
+	const setPendingSendTarget = useSenderStore((s) => s.setPendingSendTarget)
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs on the state it waits for; the handlers are re-created each render
+	useEffect(() => {
+		if (!pendingSendTarget || isLoading) return
+		if (viewState === 'IDLE' && selectedPaths.length) {
+			void startSharing()
+			return
+		}
+		if (viewState === 'SHARING' && ticket && pairedDevices.length) {
+			setPendingSendTarget(null)
+			void onInvitePairedDevice(pendingSendTarget)
+		}
+	}, [
+		pendingSendTarget,
+		viewState,
+		ticket,
+		selectedPaths.length,
+		isLoading,
+		pairedDevices.length,
+	])
+
 	const copyTicket = async () => {
 		if (ticket) {
 			try {
@@ -1022,5 +1113,6 @@ export function useSender(): UseSenderReturn {
 		showAlert,
 		closeAlert,
 		resetForNewTransfer,
+		resumeSend,
 	}
 }

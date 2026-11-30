@@ -32,7 +32,7 @@ pub(crate) async fn select_send_folder<R: Runtime>(
 pub(crate) async fn consume_share_intent<R: Runtime>(
     app: AppHandle<R>,
     channel: Channel,
-) -> Result<bool> {
+) -> Result<ShareIntentResponse> {
     app.native_utils().consume_share_intent(channel)
 }
 
@@ -102,4 +102,13 @@ pub(crate) async fn write_text_to_uri<R: Runtime>(
 #[command]
 pub(crate) async fn fetch_update_manifest<R: Runtime>(app: AppHandle<R>) -> Result<String> {
     app.native_utils().fetch_update_manifest()
+}
+
+#[command]
+pub(crate) async fn set_share_targets<R: Runtime>(
+    app: AppHandle<R>,
+    targets: Vec<ShareTarget>,
+) -> Result<()> {
+    app.native_utils()
+        .set_share_targets(SetShareTargetsArgs { targets })
 }

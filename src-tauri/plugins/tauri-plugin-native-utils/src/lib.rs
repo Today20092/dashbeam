@@ -50,6 +50,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::stop_presence_service,
             commands::write_text_to_uri,
             commands::fetch_update_manifest,
+            commands::set_share_targets,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]
