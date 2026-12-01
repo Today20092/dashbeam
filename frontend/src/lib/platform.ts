@@ -62,6 +62,10 @@ export const IS_ANDROID_UPDATE_CHECK_ENABLED =
  * Android updater ended up unreachable.
  *
  * Windows portable is excluded too, but only at runtime (`useIsWindowsPortable`).
+ *
+ * shortcut: off in every build until this fork publishes its own signed
+ * releases (issue #13); the manifest URLs still point at upstream. Restore
+ * `(IS_DESKTOP && !IS_FLATPAK) || IS_ANDROID_UPDATE_CHECK_ENABLED` with the
+ * release pipeline work, alongside the Rust plugin registration in `lib.rs`.
  */
-export const IS_UPDATER_AVAILABLE =
-	(IS_DESKTOP && !IS_FLATPAK) || IS_ANDROID_UPDATE_CHECK_ENABLED
+export const IS_UPDATER_AVAILABLE: boolean = false

@@ -103,13 +103,12 @@ fn init_transfer_history(app: &tauri::App) {
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_store::Builder::new().build());
 
-    // Skip in-app updater under Flatpak (`flatpak update` handles it).
-    #[cfg(desktop)]
-    let builder = if std::env::var_os("FLATPAK_ID").is_none() {
-        builder.plugin(tauri_plugin_updater::Builder::new().build())
-    } else {
-        builder
-    };
+    // shortcut: the updater plugin is not registered, so fork builds never fetch
+    // or install upstream releases (issue #13). Re-register it (skipping Flatpak,
+    // where `flatpak update` handles it) together with `plugins.updater` in
+    // tauri.conf.json, `updater:default` in capabilities and
+    // `IS_UPDATER_AVAILABLE` in the frontend once the release pipeline publishes
+    // this fork's own signed `latest.json`.
 
     #[cfg(desktop)]
     let builder = if std::env::var("ALT_SENDME_ALLOW_MULTI_INSTANCE").unwrap_or_default() == "1" {
