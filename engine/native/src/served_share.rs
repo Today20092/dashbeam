@@ -120,14 +120,16 @@ impl ProtocolHandler for ServedShareProtocol {
                 handlers.accept_blobs(connection).await
             }
         };
+        // Biased so a revoked peer (or one that never was a recipient) is
+        // closed before its connection is served at all.
         tokio::select! {
-            result = serve => result,
-            // Fires when `remote` is revoked (or never was a recipient), or
-            // with an error once the share stops.
+            biased;
+            // Also fires, with an error, once the share stops.
             _ = recipients.wait_for(|set| !set.contains(&remote)) => {
                 conn.close(403u32.into(), b"not a recipient of this share");
                 Ok(())
             }
+            result = serve => result,
         }
     }
 }
