@@ -26,6 +26,8 @@ struct Slots {
 struct ActiveReceive {
     hash: Option<String>,
     cancel: Option<oneshot::Sender<()>>,
+    /// Answers the receive's keep-both / replace question, once.
+    conflict_choice: Option<oneshot::Sender<engine::ConflictPolicy>>,
 }
 
 impl Sessions {
@@ -67,6 +69,7 @@ impl Sessions {
         slots.receive = Some(ActiveReceive {
             hash,
             cancel: Some(cancel_tx),
+            conflict_choice: None,
         });
         Some((
             ReceiveGuard {
@@ -83,6 +86,26 @@ impl Sessions {
             .receive
             .as_ref()
             .and_then(|active| active.hash.clone())
+    }
+
+    /// Opens the keep-both / replace question for the receive in flight. The
+    /// receiver resolves once `choose_conflicts` answers it; `None` without a receive.
+    pub fn arm_conflict_choice(&self) -> Option<oneshot::Receiver<engine::ConflictPolicy>> {
+        let mut slots = self.slots();
+        let active = slots.receive.as_mut()?;
+        let (tx, rx) = oneshot::channel();
+        active.conflict_choice = Some(tx);
+        Some(rx)
+    }
+
+    /// Answers the open conflict question. Returns false when none is open.
+    pub fn choose_conflicts(&self, policy: engine::ConflictPolicy) -> bool {
+        let choice = self
+            .slots()
+            .receive
+            .as_mut()
+            .and_then(|active| active.conflict_choice.take());
+        choice.is_some_and(|tx| tx.send(policy).is_ok())
     }
 
     /// Fires the cancel signal of the receive in flight. A no-op when no receive
@@ -198,6 +221,17 @@ mod tests {
             _ = setup => false,
         };
         assert!(observed);
+    }
+
+    #[tokio::test]
+    async fn a_conflict_answer_reaches_the_receive_once() {
+        let sessions = Sessions::default();
+        assert!(sessions.arm_conflict_choice().is_none(), "no receive, no question");
+        let (_guard, _cancel) = sessions.reserve_receive(None).unwrap();
+        let choice = sessions.arm_conflict_choice().unwrap();
+        assert!(sessions.choose_conflicts(engine::ConflictPolicy::Replace));
+        assert!(!sessions.choose_conflicts(engine::ConflictPolicy::KeepBoth));
+        assert_eq!(choice.await.unwrap(), engine::ConflictPolicy::Replace);
     }
 
     #[test]

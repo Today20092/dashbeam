@@ -785,7 +785,10 @@
 		"received": "Received",
 		"stopped": "Stopped",
 		"done": "Done",
-		"showInFolder": "Show in folder"
+		"showInFolder": "Show in folder",
+		"conflictTitle": "Already in the folder",
+		"keepBoth": "Keep both",
+		"replace": "Replace"
 	},
 	"incomingRequest": {
 		"title": "{{name}} wants to send you",

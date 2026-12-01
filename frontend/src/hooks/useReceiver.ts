@@ -44,6 +44,7 @@ import {
 	parseProgressPayload,
 	RECEIVE_COMPLETED,
 	RECEIVE_CONFLICTS,
+	RECEIVE_CONFLICTS_PENDING,
 	RECEIVE_FILE_NAMES,
 	RECEIVE_PROGRESS,
 	RECEIVE_STARTED,
@@ -111,6 +112,10 @@ export interface UseReceiverReturn {
 	/** Android is still copying the receive out of app-private staging. */
 	isExportPending: boolean
 	fileNames: string[]
+	/** Names that already exist at the destination, waiting for keep-both or replace. */
+	pendingConflicts: string[] | null
+	/** Answers `pendingConflicts`; nothing is overwritten unless `replace` is true. */
+	resolveConflicts: (replace: boolean) => void
 
 	handleTicketChange: (ticket: string) => void
 	handleBrowseFolder: () => Promise<void>
@@ -158,6 +163,15 @@ export function useReceiver(): UseReceiverReturn {
 		type: 'info',
 	})
 	const pendingConflictNoticeRef = useRef<string | null>(null)
+	const [pendingConflicts, setPendingConflicts] = useState<string[] | null>(
+		null
+	)
+	const resolveConflicts = useCallback((replace: boolean) => {
+		setPendingConflicts(null)
+		invoke('resolve_receive_conflicts', { replace }).catch((error) =>
+			console.warn('No receive was waiting for a conflict choice:', error)
+		)
+	}, [])
 	/**
 	 * `content://` URIs a MediaStore export just published. There's no tree URI,
 	 * so these are what "Open" works with — one file opens directly, several
@@ -469,6 +483,16 @@ export function useReceiver(): UseReceiverReturn {
 			// The export is done, so "Open" now has somewhere to go.
 			await registerListener('receive-export-finished', () => {
 				setIsExportPending(false)
+			})
+
+			// Asked before anything is written; the engine keeps both if unanswered.
+			await registerListener(RECEIVE_CONFLICTS_PENDING, (event: any) => {
+				try {
+					const names = JSON.parse(event.payload as string) as string[]
+					if (Array.isArray(names) && names.length) setPendingConflicts(names)
+				} catch (error) {
+					console.error('Failed to parse receive-conflicts-pending:', error)
+				}
 			})
 
 			await registerListener(RECEIVE_CONFLICTS, (event: any) => {
@@ -823,6 +847,7 @@ export function useReceiver(): UseReceiverReturn {
 		setPreviewMetadata(null)
 		setIsPreviewLoading(false)
 		pendingConflictNoticeRef.current = null
+		setPendingConflicts(null)
 		folderOpenTriggeredRef.current = false
 		androidOpenUriRef.current = ''
 		androidMediaStoreUrisRef.current = []
@@ -917,6 +942,8 @@ export function useReceiver(): UseReceiverReturn {
 		isPreviewLoading,
 		isExportPending,
 		fileNames,
+		pendingConflicts,
+		resolveConflicts,
 
 		handleTicketChange,
 		handleBrowseFolder,
