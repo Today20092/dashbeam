@@ -109,8 +109,8 @@
 			},
 			"wix": {
 				"language": "en-US",
-				"fragmentPaths": ["WiX/context-menu.wxs"],
-				"componentRefs": ["ContextMenuRegistryFiles"]
+				"fragmentPaths": ["WiX/context-menu.wxs", "WiX/firewall.wxs"],
+				"componentRefs": ["ContextMenuRegistryFiles", "FirewallRule"]
 			}
 		}
 	}
