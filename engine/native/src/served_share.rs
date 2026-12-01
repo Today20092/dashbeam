@@ -1,12 +1,16 @@
-//! The share the node's control endpoint serves to paired and Nearby peers,
-//! so their downloads reuse the warm control connection. Who may connect is
-//! decided by `node::PairedOnlyHook`; this only routes to the current share.
+//! The share the node's control endpoint serves, so invited peers' downloads
+//! reuse the warm control connection. Access is per share: only peers we sent
+//! an invite for this share to (its recipients) get in, checked at the
+//! handshake by `node::PairedOnlyHook` and again for as long as they're
+//! connected, so revoking a recipient closes its connections.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use iroh::endpoint::Connection;
 use iroh::protocol::{AcceptError, ProtocolHandler};
+use iroh::EndpointId;
 use iroh_blobs::Hash;
 use protocol::ShareHandlers;
 use tokio::sync::watch;
@@ -20,8 +24,8 @@ struct Entry {
     id: u64,
     hash: Hash,
     handlers: ShareHandlers,
-    /// Closes when the guard drops, i.e. the share stopped.
-    stopped: watch::Receiver<()>,
+    /// Dropped with the entry, which ends every connection's wait below.
+    recipients: watch::Sender<HashSet<EndpointId>>,
 }
 
 /// Serves the share until dropped, then closes connections still pulling it.
@@ -30,7 +34,6 @@ struct Entry {
 pub struct ServedShareGuard {
     share: ServedShare,
     id: u64,
-    _stop: watch::Sender<()>,
 }
 
 impl Drop for ServedShareGuard {
@@ -47,31 +50,44 @@ impl ServedShare {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Replaces any earlier share, closing its connections.
     pub(crate) fn serve(&self, hash: Hash, handlers: ShareHandlers) -> ServedShareGuard {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let (stop, stopped) = watch::channel(());
         *self.lock() = Some(Entry {
             id,
             hash,
             handlers,
-            stopped,
+            recipients: watch::Sender::new(HashSet::new()),
         });
         ServedShareGuard {
             share: self.clone(),
             id,
-            _stop: stop,
         }
     }
 
-    pub(crate) fn hash(&self) -> Option<Hash> {
-        self.lock().as_ref().map(|entry| entry.hash)
+    /// Lets `peer` pull the share if it is still `hash`. Returns whether it was.
+    pub(crate) fn add_recipient(&self, hash: Hash, peer: EndpointId) -> bool {
+        let slot = self.lock();
+        let Some(entry) = slot.as_ref().filter(|entry| entry.hash == hash) else {
+            return false;
+        };
+        entry.recipients.send_modify(|set| {
+            set.insert(peer);
+        });
+        true
     }
 
-    fn current(&self) -> Option<(ShareHandlers, watch::Receiver<()>)> {
+    pub(crate) fn is_recipient(&self, peer: &EndpointId) -> bool {
         self.lock()
             .as_ref()
-            .map(|entry| (entry.handlers.clone(), entry.stopped.clone()))
+            .is_some_and(|entry| entry.recipients.borrow().contains(peer))
+    }
+
+    fn current(&self) -> Option<(ShareHandlers, watch::Receiver<HashSet<EndpointId>>)> {
+        self.lock()
+            .as_ref()
+            .map(|entry| (entry.handlers.clone(), entry.recipients.subscribe()))
     }
 }
 
@@ -84,7 +100,8 @@ pub(crate) struct ServedShareProtocol {
 
 impl ProtocolHandler for ServedShareProtocol {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        let Some((handlers, mut stopped)) = self.share.current() else {
+        let remote = connection.remote_id();
+        let Some((handlers, mut recipients)) = self.share.current() else {
             connection.close(404u32.into(), b"nothing shared");
             return Ok(());
         };
@@ -98,11 +115,13 @@ impl ProtocolHandler for ServedShareProtocol {
         };
         tokio::select! {
             result = serve => result,
-            // Never sent on: this resolves only once the guard is dropped.
-            _ = stopped.changed() => {
-                conn.close(0u32.into(), b"share stopped");
+            // Fires when `remote` is revoked (or never was a recipient), or
+            // with an error once the share stops.
+            _ = recipients.wait_for(|set| !set.contains(&remote)) => {
+                conn.close(403u32.into(), b"not a recipient of this share");
                 Ok(())
             }
         }
     }
 }
+

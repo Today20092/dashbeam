@@ -8,7 +8,6 @@ use common::{spawn_node, spawn_paired_nodes, wait_until, MockEventEmitter, TestF
 use engine::events::{PeerProgress, PeerState};
 use engine::{start_share_items, Discoverability, FileMetadata, ReceiveOptions, SendOptions};
 use iroh::endpoint::{Connection, ConnectionError};
-use iroh::EndpointAddr;
 use iroh_blobs::ticket::BlobTicket;
 use std::str::FromStr;
 use std::time::Duration;
@@ -26,11 +25,12 @@ async fn refused(conn: anyhow::Result<Connection>) -> bool {
     }
 }
 
-/// Strangers and invite-link redeemers can't pull files from the control
-/// endpoint, even while the gates that admit them to the control ALPN
-/// (a live invite link, `Everyone`) are open. A paired peer can.
+/// Only peers invited to the served share can pull it from the control
+/// endpoint. Not a paired peer that wasn't invited, a Nearby device we only
+/// asked to pair, an invite-link redeemer or a stranger, even while the gates
+/// that admit them to the control ALPN (a live link, `Everyone`) are open.
 #[tokio::test]
-async fn only_paired_peers_reach_the_served_share() {
+async fn only_recipients_reach_the_served_share() {
     let (alice, bob) = spawn_paired_nodes().await;
     let alice_id = alice.endpoint_id();
     alice.set_discoverability(Discoverability::Everyone).await;
@@ -41,6 +41,13 @@ async fn only_paired_peers_reach_the_served_share() {
     // Keep a link live so its gate is open during the checks.
     alice.create_invite_link().await.expect("second link");
     let stranger = spawn_node("carol").await;
+    let asked = spawn_node("erin").await;
+    asked.set_discoverability(Discoverability::Everyone).await;
+    alice.inject_nearby_device_for_tests(&asked.endpoint_id()).await;
+    assert!(alice
+        .request_nearby_pair(&asked.endpoint_id())
+        .await
+        .expect("pair request"));
 
     let fixture = TestFixture::new();
     let file = fixture.create_file("a.txt", b"hello");
@@ -49,32 +56,37 @@ async fn only_paired_peers_reach_the_served_share() {
         .expect("share");
     let _served = alice.serve_share(&share);
 
-    for alpn in [iroh_blobs::ALPN, engine::METADATA_ALPN] {
+    let alpns = [iroh_blobs::ALPN, engine::METADATA_ALPN];
+    for alpn in alpns {
         let name = String::from_utf8_lossy(alpn);
-        assert!(
-            refused(stranger.dial_for_tests(&alice_id, alpn).await).await,
-            "stranger reached {name}"
-        );
-        assert!(
-            refused(redeemer.dial_for_tests(&alice_id, alpn).await).await,
-            "link redeemer reached {name}"
-        );
+        for (who, node) in [
+            ("stranger", &stranger),
+            ("link redeemer", &redeemer),
+            ("pair-request target", &asked),
+            ("uninvited paired peer", &bob),
+        ] {
+            assert!(
+                refused(node.dial_for_tests(&alice_id, alpn).await).await,
+                "{who} reached {name}"
+            );
+        }
+    }
+
+    alice
+        .invite_paired_device(&bob.endpoint_id(), &share.ticket, 1, 5)
+        .await
+        .expect("invite");
+    for alpn in alpns {
         assert!(
             !refused(bob.dial_for_tests(&alice_id, alpn).await).await,
-            "paired peer refused on {name}"
+            "invited peer refused on {}",
+            String::from_utf8_lossy(alpn)
         );
     }
 }
 
-/// A ticket for the sender's control endpoint and the given share.
-fn control_ticket(sender_id: &str, share_ticket: &str) -> String {
-    let ticket = BlobTicket::from_str(share_ticket).expect("share ticket");
-    let id = iroh::EndpointId::from_str(sender_id).expect("sender id");
-    BlobTicket::new(EndpointAddr::new(id), ticket.hash(), ticket.format()).to_string()
-}
-
-/// A paired receiver fetches metadata and the payload over its node's
-/// endpoint, which stays open afterwards. QR tickets keep fresh endpoints.
+/// An invited paired receiver fetches metadata and the payload over its
+/// node's endpoint, which stays open afterwards. QR tickets keep fresh ones.
 #[tokio::test]
 async fn a_paired_peer_downloads_over_the_control_endpoint() {
     let (alice, bob) = spawn_paired_nodes().await;
@@ -97,7 +109,12 @@ async fn a_paired_peer_downloads_over_the_control_endpoint() {
         bob.transfer_endpoint(&share.ticket).await.is_none(),
         "a per-share ticket must not get the node endpoint"
     );
-    let ticket = control_ticket(&alice.endpoint_id(), &share.ticket);
+    alice
+        .invite_paired_device(&bob.endpoint_id(), &share.ticket, 1, 18)
+        .await
+        .expect("invite");
+    wait_until("bob to get the invite", DEADLINE, || invited_ticket(&bob).is_some()).await;
+    let ticket = invited_ticket(&bob).unwrap();
     let endpoint = bob.transfer_endpoint(&ticket).await.expect("paired sender");
     let addr = BlobTicket::from_str(&ticket).unwrap().addr().clone();
     let fetched = engine::fetch_metadata_on(&endpoint, addr)
@@ -106,20 +123,7 @@ async fn a_paired_peer_downloads_over_the_control_endpoint() {
     assert_eq!(fetched.file_name, "a.txt");
 
     let out = fixture.output_dir();
-    let (_cancel, cancel_rx) = common::no_cancel();
-    engine::download_with_conflict_choice(
-        ticket,
-        ReceiveOptions {
-            output_dir: Some(out.clone()),
-            ..Default::default()
-        },
-        None,
-        cancel_rx,
-        None,
-        Some(endpoint.clone()),
-    )
-    .await
-    .expect("download over the control endpoint");
+    receive(&bob, ticket, out.clone()).await;
     assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"over the warm path");
     assert!(!endpoint.is_closed(), "the node endpoint stays open");
 }

@@ -102,26 +102,16 @@ struct PairedOnlyHook {
     access: Arc<RwLock<AccessState>>,
     blocked: Arc<RwLock<HashSet<String>>>,
     pending_nearby_invites: Arc<RwLock<HashMap<String, PendingNearbyInvite>>>,
+    served_share: ServedShare,
 }
 
 impl PairedOnlyHook {
-    /// Who may pull files from the control endpoint: paired peers and Nearby
-    /// devices we invited. Not the pairing window, invite links or `Everyone`:
-    /// those admit strangers to the control ALPN only.
+    /// Who may pull files from the control endpoint: the peers we invited to
+    /// the share being served, and nobody else. Being paired, Nearby, or let
+    /// in by the pairing window, an invite link or `Everyone` isn't enough.
     async fn may_transfer(&self, remote: &EndpointId) -> bool {
-        let remote_id = remote.to_string();
-        if self.blocked.read().await.contains(&remote_id) {
-            return false;
-        }
-        if self.access.read().await.allowed.contains(remote) {
-            return true;
-        }
-        // A link host we redeemed is also tracked here; links never grant files.
-        self.pending_nearby_invites
-            .read()
-            .await
-            .get(&remote_id)
-            .is_some_and(|invite| invite.added_via == AddedVia::InPerson)
+        !self.blocked.read().await.contains(&remote.to_string())
+            && self.served_share.is_recipient(remote)
     }
 }
 
@@ -1213,9 +1203,9 @@ impl NodeService {
         Some(self.runtime.lock().await.endpoint.clone())
     }
 
-    /// Also serve `share` from the control endpoint, to paired peers and
-    /// Nearby invitees only (see `PairedOnlyHook::may_transfer`). Serving
-    /// stops when the guard drops.
+    /// Also serve `share` from the control endpoint, to the peers later
+    /// invited to it only (see `PairedOnlyHook::may_transfer`). Serving stops
+    /// when the guard drops.
     pub fn serve_share(&self, share: &crate::types::SendResult) -> ServedShareGuard {
         self.served_share
             .serve(share.temp_tag.hash(), share.handlers.clone())
@@ -1726,7 +1716,7 @@ impl NodeService {
             file_count,
             total_size,
             sender_name: self.identity.display_name(),
-            node_ticket: self.node_ticket_for(blob_ticket).await,
+            node_ticket: self.node_ticket_for(blob_ticket, remote).await,
         };
         if let Err(err) = write_message(&mut send, &invite).await {
 
@@ -1749,10 +1739,11 @@ impl NodeService {
     }
 
     /// The served share's ticket on the control endpoint, when `blob_ticket`
-    /// is that share. Only paired peers and Nearby invitees can use it.
-    async fn node_ticket_for(&self, blob_ticket: &str) -> Option<String> {
+    /// is that share. Makes `recipient` one of the share's recipients, the
+    /// only peers the control endpoint serves it to.
+    async fn node_ticket_for(&self, blob_ticket: &str, recipient: EndpointId) -> Option<String> {
         let ticket = iroh_blobs::ticket::BlobTicket::from_str(blob_ticket).ok()?;
-        if self.served_share.hash()? != ticket.hash() {
+        if !self.served_share.add_recipient(ticket.hash(), recipient) {
             return None;
         }
         let mut addr = self.runtime.lock().await.endpoint.addr();
@@ -2630,6 +2621,7 @@ async fn build_runtime(
         access: access.clone(),
         blocked,
         pending_nearby_invites: pending_nearby_invites.clone(),
+        served_share: served_share.clone(),
     };
 
     // The control endpoint must publish (so paired peers find us) and resolve
@@ -2781,46 +2773,6 @@ mod tests {
         assert!(!access.invite_link_open(later));
         assert!(!access.redeem_invite_link("tok", later));
         assert!(access.invite_links.is_empty(), "expired tokens are dropped");
-    }
-
-    /// Blobs and metadata on the control endpoint: only paired peers and
-    /// Nearby invitees. Every stranger-admitting gate of the control ALPN
-    /// (pairing window, live invite link, `Everyone`) must not open them.
-    #[tokio::test]
-    async fn only_paired_and_nearby_invitees_may_pull_files() {
-        let id = || iroh::SecretKey::generate().public();
-        let (paired, invitee, link_host, redeemer, stranger, blocked) =
-            (id(), id(), id(), id(), id(), id());
-
-        let mut state = access();
-        state.allowed.extend([paired, blocked]);
-        state.pairing_host_open = true;
-        state.discoverability = Discoverability::Everyone;
-        state.invite_links.insert(
-            "tok".to_string(),
-            std::time::Instant::now() + Duration::from_secs(600),
-        );
-        let request = PendingNearbyInvite::nearby("r".into(), "laptop".into(), String::new());
-        state.link_requests.insert(redeemer.to_string(), request.clone());
-
-        let mut via_link = request.clone();
-        via_link.added_via = AddedVia::Link;
-        let pending = HashMap::from([
-            (invitee.to_string(), request),
-            (link_host.to_string(), via_link),
-        ]);
-
-        let hook = PairedOnlyHook {
-            access: Arc::new(RwLock::new(state)),
-            blocked: Arc::new(RwLock::new(HashSet::from([blocked.to_string()]))),
-            pending_nearby_invites: Arc::new(RwLock::new(pending)),
-        };
-        assert!(hook.may_transfer(&paired).await);
-        assert!(hook.may_transfer(&invitee).await);
-        assert!(!hook.may_transfer(&redeemer).await, "link redeemer");
-        assert!(!hook.may_transfer(&link_host).await, "redeemed link host");
-        assert!(!hook.may_transfer(&stranger).await, "stranger");
-        assert!(!hook.may_transfer(&blocked).await, "blocked beats paired");
     }
 
     fn probe_reply(endpoint_id: &str) -> DeviceInfo {
