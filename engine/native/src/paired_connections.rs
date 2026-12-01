@@ -598,9 +598,12 @@ impl PairedConnectionManager {
         self.notify_waiters(key).await;
     }
 
+    /// Drops and closes the session: a forgotten peer must not keep a live
+    /// link that still carries paired privileges.
     async fn remove_session(&self, key: &str) {
-        let removed = self.sessions.write().await.remove(key).is_some();
-        if removed {
+        let removed = self.sessions.write().await.remove(key);
+        if let Some(conn) = removed {
+            conn.close(403u32.into(), b"not permitted for unpaired peer");
             set_presence(
                 &self.presence,
                 &self.app_handle,

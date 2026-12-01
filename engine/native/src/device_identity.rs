@@ -188,11 +188,11 @@ impl PairedDeviceStore {
         let _guard = self.lock_file();
         let mut file = self.read_file()?;
         let id = endpoint_id.to_lowercase();
-        let saved = if let Some(existing) = file
-            .devices
-            .iter_mut()
-            .find(|d| d.endpoint_id.to_lowercase() == id)
-        {
+        // Already unpaired-remotely: a repeated `Forget` must not re-announce it.
+        let saved = if let Some(existing) = file.devices.iter_mut().find(|d| {
+            d.endpoint_id.to_lowercase() == id
+                && d.pairing_status != PairingStatus::UnpairedRemotely
+        }) {
             existing.pairing_status = PairingStatus::UnpairedRemotely;
             Some(existing.clone())
         } else {
@@ -516,6 +516,21 @@ mod trust_flag_tests {
         let stored = store.get("aaaa").unwrap().unwrap();
         assert!(!stored.trusted);
         assert_eq!(stored.display_name, "Old");
+    }
+
+    #[test]
+    fn marking_unpaired_remotely_twice_reports_only_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+
+        assert!(store.mark_unpaired_remotely("aaaa").unwrap().is_some());
+        // A repeated Forget must not re-announce the unpairing.
+        assert!(store.mark_unpaired_remotely("AAAA").unwrap().is_none());
+        assert_eq!(
+            store.get("aaaa").unwrap().unwrap().pairing_status,
+            PairingStatus::UnpairedRemotely
+        );
     }
 
     #[test]

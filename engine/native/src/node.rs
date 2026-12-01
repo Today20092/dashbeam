@@ -193,9 +193,11 @@ impl ControlProtocol {
             os: self.ctx.identity.os(),
             signature: sign_challenge(&self.ctx.identity.secret_key, &keying),
         };
-        write_message(&mut send, &our_info)
-            .await
-            .context("write local PairingInfo")?;
+        // Not fatal: a one-shot sender (invite, reply, pair request) drops its
+        // read half at once, and its message must still be read below.
+        if let Err(err) = write_message(&mut send, &our_info).await {
+            debug!("local PairingInfo not delivered to {remote}: {err:#}");
+        }
 
         let mut remote_info: Option<ControlMessage> = None;
         let mut remote_vote: Option<RememberVote> = None;
@@ -222,8 +224,8 @@ impl ControlProtocol {
 
                         continue;
                     };
-                    if !verify_challenge(&peer_id, &keying, &signature) {
-
+                    // The record must name the key this connection proved.
+                    if peer_id != remote || !verify_challenge(&peer_id, &keying, &signature) {
                         continue;
                     }
 
@@ -238,60 +240,23 @@ impl ControlProtocol {
                 ControlMessage::RememberVote { vote, .. } => {
                     remote_vote = Some(vote);
                 }
-                ControlMessage::Invite {
-                    blob_ticket,
-                    file_count,
-                    total_size,
-                    sender_name,
-                } => {
-                    let allowed = self.is_allowed(&remote).await;
-
-
-                    if !allowed {
-
+                ControlMessage::WhoAreYou | ControlMessage::Identity { .. } => {
+                    // Probes use their own streams; nothing to do on a pairing session.
+                }
+                other => {
+                    // The open window admitted this peer at the handshake, so
+                    // apply the same checks the discoverable route does.
+                    let peer_is_paired = self.is_allowed(&remote).await;
+                    if !peer_is_paired && !self.admit_unpaired(&conn, &other).await {
                         continue;
                     }
-                    invite_received = true;
-                    crate::pairing_util::emit_paired_invite_received(
-                        &self.ctx.app_handle,
-                        &remote.to_string(),
-                        &blob_ticket,
-                        file_count,
-                        total_size,
-                        &sender_name,
-                    );
-                }
-                ControlMessage::InviteResponse { response, .. } => {
-                    let response_str = match response {
-                        InviteResponse::Accepted => "accepted",
-                        InviteResponse::Declined => "declined",
-                    };
-                    debug!(?response, "invite response from {remote}");
-                    crate::pairing_util::emit_paired_invite_response(
-                        &self.ctx.app_handle,
-                        &self.ctx.paired_store,
-                        &remote.to_string(),
-                        response_str,
-                        None,
-                    );
-                }
-                ControlMessage::Recognition { signature } => {
-                    crate::pairing_util::apply_recognition(
-                        &self.ctx.presence,
-                        &self.ctx.app_handle,
-                        &self.ctx.paired_store,
-                        &remote,
-                        &keying,
-                        &signature,
-                    );
-                }
-                ControlMessage::Forget { signature } => {
-                    self.apply_peer_forget(&remote, &keying, &signature).await;
-                }
-                ControlMessage::WhoAreYou
-                | ControlMessage::Identity { .. }
-                | ControlMessage::PairRequest { .. } => {
-                    // Discovery / pair-request messages; ignore on pairing-host sessions
+                    invite_received |= matches!(other, ControlMessage::Invite { .. });
+                    if self
+                        .handle_paired_control_message(&remote, &keying, other, peer_is_paired)
+                        .await
+                    {
+                        break;
+                    }
                 }
             }
 
@@ -415,36 +380,31 @@ impl ControlProtocol {
                 }
             };
 
-            // Re-read the allowlist before refusing: nearby pairing commits on
-            // a sibling connection, so this session can be accepted before the
-            // commit and used after it.
+            // Re-read the allowlist on every message, both ways: nearby pairing
+            // commits on a sibling connection (upgrade), and a forget must not
+            // leave this session with paired privileges (drop).
+            let allowed_now = self.is_allowed(&remote).await;
+            if peer_is_paired && !allowed_now {
+                conn.close(403u32.into(), b"not permitted for unpaired peer");
+                break;
+            }
+            peer_is_paired = allowed_now;
             if !peer_is_paired && !unpaired_message_allowed(&msg) {
-                peer_is_paired = self.is_allowed(&remote).await;
-                if !peer_is_paired {
-                    tracing::debug!(
-                        target: "dashbeam::_events::control::rejected_unpaired",
-                        remote = %remote.fmt_short(),
-                        kind = msg.kind(),
-                    );
-                    conn.close(403u32.into(), b"not permitted for unpaired peer");
-                    break;
-                }
+                tracing::debug!(
+                    target: "dashbeam::_events::control::rejected_unpaired",
+                    remote = %remote.fmt_short(),
+                    kind = msg.kind(),
+                );
+                conn.close(403u32.into(), b"not permitted for unpaired peer");
+                break;
             }
 
             // Unpaired peers pay a token per message; an empty bucket means a
             // probe/invite loop. Paired peers are never charged.
-            if !peer_is_paired {
-                let allowed_now = self
-                    .ctx
-                    .unpaired_limiter
-                    .lock()
-                    .expect("unpaired limiter lock")
-                    .allow(&endpoint_id, std::time::Instant::now());
-                if !allowed_now {
-                    tracing::debug!("rate-limiting unpaired control messages from {remote}");
-                    conn.close(429u32.into(), b"unpaired control rate limit");
-                    break;
-                }
+            if !peer_is_paired && !self.charge_unpaired(&endpoint_id) {
+                tracing::debug!("rate-limiting unpaired control messages from {remote}");
+                conn.close(429u32.into(), b"unpaired control rate limit");
+                break;
             }
 
             if let ControlMessage::WhoAreYou = msg {
@@ -686,6 +646,34 @@ impl ControlProtocol {
             );
         }
         true
+    }
+
+    /// Spends one unpaired-message token; false once the peer's bucket is empty.
+    fn charge_unpaired(&self, endpoint_id: &str) -> bool {
+        self.ctx
+            .unpaired_limiter
+            .lock()
+            .expect("unpaired limiter lock")
+            .allow(endpoint_id, std::time::Instant::now())
+    }
+
+    /// Admission for an unpaired peer's message on a pairing-window session:
+    /// the handshake gate's `Everyone` + direct-path rule, then the unpaired
+    /// message set and rate limit that `handle_control_session` applies.
+    async fn admit_unpaired(&self, conn: &Connection, msg: &ControlMessage) -> bool {
+        let discoverability = self.ctx.access.read().await.discoverability;
+        let admitted = unpaired_message_allowed(msg)
+            && allows_unpaired_control(discoverability)
+            && self.charge_unpaired(&conn.remote_id().to_string())
+            && has_direct_path(conn).await;
+        if !admitted {
+            tracing::debug!(
+                target: "dashbeam::_events::control::rejected_unpaired",
+                remote = %conn.remote_id().fmt_short(),
+                kind = msg.kind(),
+            );
+        }
+        admitted
     }
 
     async fn is_allowed(&self, remote: &EndpointId) -> bool {
@@ -1779,6 +1767,19 @@ impl NodeService {
         write_message(&mut send, &recognition)
             .await
             .context("write recognition")
+    }
+
+    /// Test-only: write a file `Invite` over an existing control connection.
+    #[doc(hidden)]
+    pub async fn send_invite_for_tests(&self, conn: &Connection) -> anyhow::Result<()> {
+        let (mut send, _recv) = conn.open_bi().await.context("open bi for invite")?;
+        let invite = ControlMessage::Invite {
+            blob_ticket: "test-ticket".to_string(),
+            file_count: 1,
+            total_size: 1,
+            sender_name: self.identity.display_name(),
+        };
+        write_message(&mut send, &invite).await.context("write invite")
     }
 
     /// Dial a peer's control ALPN and ask who it is. Used for devices found on
