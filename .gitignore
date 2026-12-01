@@ -139,6 +139,7 @@ docs/*
 !docs/readme/**
 !docs/agents/
 !docs/adr/
+!docs/research/
 !docs/agents/*.md
 !docs/adr/*.md
 !AGENTS.md
