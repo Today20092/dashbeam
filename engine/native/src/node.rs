@@ -63,23 +63,31 @@ impl AccessState {
 /// can complete over the relay before hole punching validates a direct path.
 const UNPAIRED_DIRECT_PATH_DEADLINE: Duration = Duration::from_secs(3);
 
-/// Poll interval while waiting out [`UNPAIRED_DIRECT_PATH_DEADLINE`].
-const UNPAIRED_DIRECT_PATH_POLL: Duration = Duration::from_millis(100);
-
 /// Waits up to [`UNPAIRED_DIRECT_PATH_DEADLINE`] for `conn` to have a direct
 /// (non-relay) path. Not a LAN check — a successful hole punch counts too —
 /// but it shuts out strangers reaching us relay-only with just our endpoint id.
 async fn has_direct_path(conn: &Connection) -> bool {
-    let deadline = tokio::time::Instant::now() + UNPAIRED_DIRECT_PATH_DEADLINE;
-    loop {
-        if conn.paths().iter().any(|path| path.is_ip()) {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep(UNPAIRED_DIRECT_PATH_POLL).await;
+    use iroh::endpoint::PathEvent;
+    use n0_future::StreamExt;
+
+    // Subscribe before checking the snapshot so a path opening in between isn't missed.
+    let mut events = conn.path_events();
+    let direct_now = || conn.paths().iter().any(|path| path.is_ip());
+    if direct_now() {
+        return true;
     }
+    tokio::time::timeout(UNPAIRED_DIRECT_PATH_DEADLINE, async {
+        while let Some(event) = events.next().await {
+            match event {
+                PathEvent::Opened { remote_addr, .. } if remote_addr.is_ip() => return true,
+                PathEvent::Lagged { .. } if direct_now() => return true,
+                _ => {}
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[derive(Debug)]
@@ -2197,8 +2205,15 @@ fn start_lan_discovery(
     match LanDiscovery::start(endpoint, advertise, tx) {
         Ok(pump) => {
             *unavailable.write().expect("nearby_unavailable") = None;
-            let consumer =
-                spawn_lan_event_loop(rx, nearby, access, paired_connections, runtime, app_handle, network_ready);
+            let consumer = spawn_lan_event_loop(
+                rx,
+                nearby,
+                access,
+                paired_connections,
+                runtime,
+                app_handle,
+                network_ready,
+            );
             Some(LanDiscoveryHandle { pump, consumer })
         }
         Err(err) => {

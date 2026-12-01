@@ -125,9 +125,19 @@ export const useSenderStore = create<SenderStore>()((set) => ({
 	},
 	setTransferProgress: (transferProgress) => set({ transferProgress }),
 	setPeerProgress: (progress) =>
-		set((state) => ({
-			peerProgress: { ...state.peerProgress, [progress.endpointId]: progress },
-		})),
+		set((state) => {
+			const prev = state.peerProgress[progress.endpointId]
+			const relaySince =
+				progress.route === 'relay'
+					? (prev?.relaySince ?? Date.now())
+					: undefined
+			return {
+				peerProgress: {
+					...state.peerProgress,
+					[progress.endpointId]: { ...progress, relaySince },
+				},
+			}
+		}),
 	clearPeerProgress: () => set({ peerProgress: {} }),
 	setIsLoading: (isLoading) => set({ isLoading }),
 	setCopySuccess: (copySuccess) => set({ copySuccess }),

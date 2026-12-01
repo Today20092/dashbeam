@@ -6,14 +6,15 @@ use crate::progress::{
 use crate::time_compat::{sleep, timeout, Duration, Instant};
 use crate::types::{apply_options, AddrInfoOptions, AppHandle, FileMetadata};
 use iroh::protocol::{AcceptError, ProtocolHandler};
-use iroh::{endpoint::RelayMode, Endpoint};
+use iroh::{
+    endpoint::{Connection, RelayMode},
+    Endpoint,
+};
 use iroh_blobs::{
-    api::TempTag,
-    provider::events::ProviderMessage,
-    ticket::BlobTicket,
-    BlobFormat, BlobsProtocol,
+    api::TempTag, provider::events::ProviderMessage, ticket::BlobTicket, BlobFormat, BlobsProtocol,
 };
 use n0_future::{task::AbortOnDropHandle, StreamExt};
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
@@ -134,7 +135,8 @@ fn emit_progress_event(
     speed_bps: f64,
 ) {
     if let Some(handle) = app_handle {
-        let payload = crate::progress::format_progress_payload(bytes_transferred, total_size, speed_bps);
+        let payload =
+            crate::progress::format_progress_payload(bytes_transferred, total_size, speed_bps);
         if let Err(e) = handle.emit_event_with_payload(events::TRANSFER_PROGRESS, &payload) {
             tracing::warn!("Failed to emit progress event: {}", e);
         }
@@ -148,6 +150,55 @@ fn emit_active_connection_count(app_handle: &AppHandle, count: usize) {
 
         if let Err(e) = handle.emit_event_with_payload(event_name, &payload) {
             tracing::warn!("Failed to emit active connection count event: {}", e);
+        }
+    }
+}
+
+/// Current route per recipient endpoint id, kept by [`RouteTracking`].
+type Routes = Arc<std::sync::Mutex<HashMap<String, events::Route>>>;
+
+/// Wraps the blobs handler to follow each recipient's selected path, so
+/// per-recipient progress can say whether it's local, direct or relayed.
+#[derive(Debug, Clone)]
+struct RouteTracking<P> {
+    inner: P,
+    routes: Routes,
+}
+
+impl<P: ProtocolHandler> ProtocolHandler for RouteTracking<P> {
+    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+        n0_future::task::spawn(track_route(&connection, self.routes.clone()));
+        self.inner.accept(connection).await
+    }
+
+    async fn shutdown(&self) {
+        self.inner.shutdown().await
+    }
+}
+
+/// Recomputes the route on every path event until the connection is gone.
+/// Holds only a weak handle so tracking never keeps a connection open.
+fn track_route(conn: &Connection, routes: Routes) -> impl std::future::Future<Output = ()> {
+    let id = conn.remote_id().to_string();
+    let mut path_events = conn.path_events();
+    let weak = conn.weak_handle();
+    async move {
+        loop {
+            let Some(conn) = weak.upgrade() else { break };
+            let route = conn
+                .paths()
+                .iter()
+                .find(|path| path.is_selected())
+                .map_or(events::Route::Relay, |path| {
+                    events::route_for_addr(path.remote_addr())
+                });
+            drop(conn);
+            if let Ok(mut routes) = routes.lock() {
+                routes.insert(id.clone(), route);
+            }
+            if path_events.next().await.is_none() {
+                break;
+            }
         }
     }
 }
@@ -217,20 +268,35 @@ where
     S: Send + Sync + 'static,
 {
     let completed_peers = Arc::new(AtomicUsize::new(0));
+    let routes = Routes::default();
     let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
         progress_rx,
         app_handle.clone(),
         size,
         completed_peers.clone(),
+        routes.clone(),
     ));
 
     let router = iroh::protocol::Router::builder(endpoint)
-        .accept(iroh_blobs::ALPN, blobs)
+        .accept(
+            iroh_blobs::ALPN,
+            RouteTracking {
+                inner: blobs,
+                routes,
+            },
+        )
         .accept(METADATA_ALPN, MetadataProtocol { metadata })
         .spawn();
 
     let hash = temp_tag.hash();
-    let ticket = ticket_after_relay_wait(router.endpoint(), &relay_mode, ticket_type, hash, RELAY_WAIT).await;
+    let ticket = ticket_after_relay_wait(
+        router.endpoint(),
+        &relay_mode,
+        ticket_type,
+        hash,
+        RELAY_WAIT,
+    )
+    .await;
 
     Ok(ShareSessionOutcome {
         ticket: ticket.to_string(),
@@ -264,10 +330,13 @@ pub async fn run_share_on_endpoint(
         app_handle.clone(),
         size,
         completed_peers.clone(),
+        // The node-owned router serves blobs here, so routes aren't tracked.
+        Routes::default(),
     ));
 
     let hash = temp_tag.hash();
-    let ticket = ticket_after_relay_wait(endpoint, &relay_mode, ticket_type, hash, RELAY_WAIT).await;
+    let ticket =
+        ticket_after_relay_wait(endpoint, &relay_mode, ticket_type, hash, RELAY_WAIT).await;
 
     Ok(ShareSessionOutcome {
         ticket: ticket.to_string(),
@@ -289,7 +358,10 @@ fn is_sizes_probe_request(ranges: &iroh_blobs::protocol::ChunkRangesSeq) -> bool
 
     ranges == &ChunkRangesSeq::verified_child_sizes()
         || ranges
-            == &ChunkRangesSeq::from_ranges_infinite([ChunkRanges::all(), ChunkRanges::last_chunk()])
+            == &ChunkRangesSeq::from_ranges_infinite([
+                ChunkRanges::all(),
+                ChunkRanges::last_chunk(),
+            ])
 }
 
 /// Only treat a request as the final payload transfer once nearly all bytes were sent.
@@ -354,16 +426,18 @@ fn emit_session_progress(app_handle: &AppHandle, session: &SessionProgress, at_s
 struct PeerReporter {
     endpoint_id: String,
     total: u64,
+    routes: Routes,
     speed: SpeedMeter,
     throttle: EmitThrottle,
     start: Instant,
 }
 
 impl PeerReporter {
-    fn new(endpoint_id: String, total: u64) -> Self {
+    fn new(endpoint_id: String, total: u64, routes: Routes) -> Self {
         Self {
             endpoint_id,
             total,
+            routes,
             speed: SpeedMeter::new(SPEED_WINDOW_SECS),
             throttle: EmitThrottle::new(PROGRESS_MIN_BYTES, PROGRESS_MIN_SECS),
             start: Instant::now(),
@@ -382,6 +456,11 @@ impl PeerReporter {
                 0.0
             },
             state,
+            route: self
+                .routes
+                .lock()
+                .ok()
+                .and_then(|routes| routes.get(&self.endpoint_id).copied()),
         }
     }
 
@@ -439,6 +518,7 @@ async fn show_provide_progress_with_logging(
     app_handle: AppHandle,
     total_collection_size: u64,
     completed_requests: Arc<AtomicUsize>,
+    routes: Routes,
 ) -> anyhow::Result<()> {
     use n0_future::FuturesUnordered;
     use std::sync::atomic::Ordering;
@@ -509,7 +589,7 @@ async fn show_provide_progress_with_logging(
                         let total_collection_size_task = total_collection_size;
                         let mut peer = peers
                             .get(&connection_id)
-                            .map(|id| PeerReporter::new(id.clone(), total_collection_size));
+                            .map(|id| PeerReporter::new(id.clone(), total_collection_size, routes.clone()));
 
                         let mut rx = msg.rx;
                         tasks.push(async move {
@@ -806,18 +886,22 @@ mod tests {
             Duration::from_millis(500),
         )
         .await;
-        assert!(ticket.addr().ip_addrs().next().is_some(), "ticket lacks direct addresses");
+        assert!(
+            ticket.addr().ip_addrs().next().is_some(),
+            "ticket lacks direct addresses"
+        );
         endpoint.close().await;
     }
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
 
     #[test]
     fn sizes_probe_detection() {
-        assert!(is_sizes_probe_request(&ChunkRangesSeq::verified_child_sizes()));
-        assert!(is_sizes_probe_request(&ChunkRangesSeq::from_ranges_infinite([
-            ChunkRanges::all(),
-            ChunkRanges::last_chunk(),
-        ])));
+        assert!(is_sizes_probe_request(
+            &ChunkRangesSeq::verified_child_sizes()
+        ));
+        assert!(is_sizes_probe_request(
+            &ChunkRangesSeq::from_ranges_infinite([ChunkRanges::all(), ChunkRanges::last_chunk(),])
+        ));
         assert!(!is_sizes_probe_request(&ChunkRangesSeq::all()));
     }
 
@@ -840,7 +924,7 @@ mod tests {
         use crate::events::{PeerProgress, PeerState};
         let captured = std::sync::Arc::new(Captured::default());
         let app: crate::types::AppHandle = Some(captured.clone());
-        let mut peer = super::PeerReporter::new("peer-a".into(), 1000);
+        let mut peer = super::PeerReporter::new("peer-a".into(), 1000, Default::default());
         peer.progress(&app, 100);
         peer.finish(&app, 100);
         peer.finish(&app, 1000);
@@ -855,7 +939,9 @@ mod tests {
             states.iter().map(|p| p.state).collect::<Vec<_>>(),
             [PeerState::Sending, PeerState::Failed, PeerState::Completed]
         );
-        assert!(states.iter().all(|p| p.endpoint_id == "peer-a" && p.total == 1000));
+        assert!(states
+            .iter()
+            .all(|p| p.endpoint_id == "peer-a" && p.total == 1000));
     }
 
     #[test]

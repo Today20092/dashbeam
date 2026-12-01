@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
 	parseCompletionPayload,
+	parsePeerProgress,
 	parseProgressPayload,
 	RECEIVE_COMPLETED,
 	RECEIVE_PROGRESS,
@@ -85,4 +86,15 @@ test('omits the output directory when absent or not a string', () => {
 	assert.deepEqual(parseCompletionPayload('{"durationMs":10,"outputDir":7}'), {
 		durationMs: 10,
 	})
+})
+
+test('parses the route of a peer and drops an unknown one', () => {
+	const base =
+		'"endpointId":"a","bytes":1,"total":2,"speedBps":3,"state":"sending"'
+	assert.equal(parsePeerProgress(`{${base},"route":"local"}`)?.route, 'local')
+	assert.equal(
+		parsePeerProgress(`{${base},"route":"carrier-pigeon"}`)?.route,
+		undefined
+	)
+	assert.equal(parsePeerProgress(`{${base}}`)?.route, undefined)
 })

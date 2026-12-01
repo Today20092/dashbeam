@@ -36,7 +36,11 @@
 		"seeHistory": "See history",
 		"queued": "Waiting in the Outbox. It sends when {{name}} is online.",
 		"declined": "Declined",
-		"peerFailed": "Didn't finish. It's in the Outbox."
+		"peerFailed": "Didn't finish. It's in the Outbox.",
+		"routeLocal": "On local network",
+		"routeDirect": "Direct",
+		"routeRelay": "Via relay",
+		"relayHint": "No direct connection, so it's slower. A VPN, firewall or strict network can block one. Try the same Wi-Fi, or allow DashBeam through the firewall."
 	},
 	"webPreview": {
 		"banner": "Preview mode - file transfers require the desktop app.",

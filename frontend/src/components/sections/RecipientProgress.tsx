@@ -7,6 +7,8 @@ export interface Recipient {
 	/** 0–100 */
 	value: number
 	status: string
+	/** Secondary line, e.g. why a transfer is slow and what to try. */
+	hint?: string
 	tone?: 'default' | 'warning' | 'error' | 'success'
 }
 
@@ -48,6 +50,9 @@ export function RecipientProgress({ recipients }: { recipients: Recipient[] }) {
 						>
 							{r.status}
 						</div>
+						{r.hint && (
+							<p className="text-muted-foreground text-xs">{r.hint}</p>
+						)}
 					</div>
 					<span className="flex items-baseline font-semibold text-lg tabular-nums">
 						<SlidingNumber value={r.value} />

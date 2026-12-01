@@ -46,6 +46,44 @@ pub enum PeerState {
     Failed,
 }
 
+/// How one recipient's bytes travel: straight to a LAN address, straight to a
+/// public address (hole punched), or through a relay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Route {
+    Local,
+    Direct,
+    Relay,
+}
+
+/// Route of a path to `addr`. Anything but an IP path counts as relay.
+pub fn route_for_addr(addr: &iroh::TransportAddr) -> Route {
+    match addr {
+        iroh::TransportAddr::Ip(socket) => route_for_ip(socket.ip()),
+        _ => Route::Relay,
+    }
+}
+
+/// `Local` for private, link-local, ULA and loopback addresses; `Direct` otherwise.
+pub fn route_for_ip(ip: std::net::IpAddr) -> Route {
+    use std::net::IpAddr;
+    let local = match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return route_for_ip(v4.into());
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+        }
+    };
+    if local {
+        Route::Local
+    } else {
+        Route::Direct
+    }
+}
+
 /// Payload of [`PEER_PROGRESS`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +93,9 @@ pub struct PeerProgress {
     pub total: u64,
     pub speed_bps: f64,
     pub state: PeerState,
+    /// Current path to this recipient, once its connection is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<Route>,
 }
 
 /// Completion payload for `transfer-completed` and `receive-completed`.
@@ -135,6 +176,7 @@ mod tests {
             total: 10,
             speed_bps: 2.5,
             state: PeerState::Failed,
+            route: None,
         })
         .unwrap();
         assert_eq!(
@@ -143,6 +185,40 @@ mod tests {
                 "endpointId": "abc", "bytes": 5, "total": 10, "speedBps": 2.5, "state": "failed"
             })
         );
+        let mut sending: PeerProgress = serde_json::from_value(json).unwrap();
+        sending.route = Some(Route::Local);
+        assert_eq!(serde_json::to_value(&sending).unwrap()["route"], "local");
+    }
+
+    #[test]
+    fn classifies_ip_routes() {
+        let route = |s: &str| route_for_ip(s.parse().unwrap());
+        for local in [
+            "192.168.1.20",
+            "10.0.0.5",
+            "172.16.4.1",
+            "169.254.10.10",
+            "127.0.0.1",
+            "fe80::1",
+            "fd12:3456::1",
+            "fc00::1",
+            "::1",
+            "::ffff:192.168.0.2",
+        ] {
+            assert_eq!(route(local), Route::Local, "{local}");
+        }
+        for direct in [
+            "8.8.8.8",
+            "100.71.29.14",
+            "172.32.0.1",
+            "2001:db8::1",
+            "::ffff:1.1.1.1",
+        ] {
+            assert_eq!(route(direct), Route::Direct, "{direct}");
+        }
+        let relay: iroh::TransportAddr =
+            iroh::TransportAddr::Relay("https://relay.example".parse().unwrap());
+        assert_eq!(route_for_addr(&relay), Route::Relay);
     }
 
     #[test]
