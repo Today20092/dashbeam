@@ -168,7 +168,8 @@ impl EndpointHooks for PairedOnlyHook {
             .pending_nearby_invites
             .read()
             .await
-            .contains_key(&remote.to_string());
+            .get(&remote.to_string())
+            .is_some_and(|invite| invite.expires_at > std::time::Instant::now());
         if pairing_host_open || allowed || invite_link_open || invited {
 
             return AfterHandshakeOutcome::accept();
@@ -221,10 +222,27 @@ pub(crate) struct PendingNearbyInvite {
     added_via: AddedVia,
     profile_name: String,
     photo: Option<String>,
+    /// After this an unanswered invite or pair request is no longer honoured.
+    expires_at: std::time::Instant,
+    /// Tells this invite apart from a newer one to the same peer.
+    generation: u64,
+}
+
+/// How long an invite or pair request we sent waits for its answer.
+const PENDING_INVITE_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// Expiry and generation for a new [`PendingNearbyInvite`].
+fn pending_stamp() -> (std::time::Instant, u64) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    (
+        std::time::Instant::now() + PENDING_INVITE_TTL,
+        NEXT.fetch_add(1, Ordering::Relaxed),
+    )
 }
 
 impl PendingNearbyInvite {
     fn nearby(display_name: String, device_type: String, os: String) -> Self {
+        let (expires_at, generation) = pending_stamp();
         Self {
             display_name,
             device_type,
@@ -232,8 +250,31 @@ impl PendingNearbyInvite {
             added_via: AddedVia::InPerson,
             profile_name: String::new(),
             photo: None,
+            expires_at,
+            generation,
         }
     }
+}
+
+/// The unexpired invite we sent `endpoint_id`, if any.
+fn live_pending<'a>(
+    pending: &'a HashMap<String, PendingNearbyInvite>,
+    endpoint_id: &str,
+) -> Option<&'a PendingNearbyInvite> {
+    pending
+        .get(endpoint_id)
+        .filter(|invite| invite.expires_at > std::time::Instant::now())
+}
+
+/// Records an invite, dropping expired ones on the way like `invite_links`.
+fn insert_pending(
+    pending: &mut HashMap<String, PendingNearbyInvite>,
+    endpoint_id: String,
+    invite: PendingNearbyInvite,
+) -> Option<PendingNearbyInvite> {
+    let now = std::time::Instant::now();
+    pending.retain(|_, invite| invite.expires_at > now);
+    pending.insert(endpoint_id, invite)
 }
 
 #[derive(Clone)]
@@ -617,13 +658,11 @@ impl ControlProtocol {
                 if !peer_is_paired {
                     // Read, then remove after the commit, so a download the peer
                     // starts right after accepting is never between both gates.
-                    let pending = self
-                        .ctx
-                        .pending_nearby_invites
-                        .read()
-                        .await
-                        .get(&remote.to_string())
-                        .cloned();
+                    let pending = live_pending(
+                        &*self.ctx.pending_nearby_invites.read().await,
+                        &remote.to_string(),
+                    )
+                    .cloned();
                     let Some(pending) = pending else {
                         tracing::debug!(
                             "ignoring InviteResponse from unpaired {remote} with no outstanding nearby invite"
@@ -631,17 +670,19 @@ impl ControlProtocol {
                         return false;
                     };
                     invited_name = Some(pending.display_name.clone());
+                    let generation = pending.generation;
                     // Mirrors `accept_nearby_invite` on the receiver's side;
                     // without it their presence connection back to us is
                     // rejected. A decline stays toast-only.
                     if matches!(response, InviteResponse::Accepted) {
                         self.commit_nearby_pairing(remote, pending).await;
                     }
-                    self.ctx
-                        .pending_nearby_invites
-                        .write()
-                        .await
-                        .remove(&remote.to_string());
+                    // Only this invite: a newer one may have replaced it meanwhile.
+                    let mut invites = self.ctx.pending_nearby_invites.write().await;
+                    let remote_id = remote.to_string();
+                    if invites.get(&remote_id).map(|i| i.generation) == Some(generation) {
+                        invites.remove(&remote_id);
+                    }
                 }
 
                 let response_str = match response {
@@ -711,6 +752,8 @@ impl ControlProtocol {
                             added_via: AddedVia::Link,
                             profile_name: profile.profile_name,
                             photo: profile.photo,
+                            expires_at: pending_stamp().0,
+                            generation: 0,
                         },
                     );
                 }
@@ -848,12 +891,8 @@ impl ControlProtocol {
         let admitted = match msg {
             ControlMessage::LinkPairRequest { .. } => true,
             ControlMessage::InviteResponse { .. }
-                if self
-                    .ctx
-                    .pending_nearby_invites
-                    .read()
-                    .await
-                    .contains_key(&remote_id) =>
+                if live_pending(&*self.ctx.pending_nearby_invites.read().await, &remote_id)
+                    .is_some() =>
             {
                 true
             }
@@ -1478,7 +1517,9 @@ impl NodeService {
 
         // Before dialing, so the host's reply is admitted and recognized.
         let host = crate::pairing_util::valid_profile(&link.profile_name, None);
-        self.pending_nearby_invites.write().await.insert(
+        let (expires_at, generation) = pending_stamp();
+        insert_pending(
+            &mut *self.pending_nearby_invites.write().await,
             endpoint_id.clone(),
             PendingNearbyInvite {
                 display_name: protocol::normalize_display_name(&link.display_name)
@@ -1492,6 +1533,8 @@ impl NodeService {
                 added_via: AddedVia::Link,
                 profile_name: host.profile_name,
                 photo: None,
+                expires_at,
+                generation,
             },
         );
 
@@ -1586,11 +1629,11 @@ impl NodeService {
                 String::new(),
             ),
         };
-        let earlier = self
-            .pending_nearby_invites
-            .write()
-            .await
-            .insert(endpoint_id.to_string(), pending);
+        let earlier = insert_pending(
+            &mut *self.pending_nearby_invites.write().await,
+            endpoint_id.to_string(),
+            pending,
+        );
 
         // No cached session is possible for a device we've never talked to.
         let delivered = self
@@ -1638,10 +1681,11 @@ impl NodeService {
                 String::new(),
             ),
         };
-        self.pending_nearby_invites
-            .write()
-            .await
-            .insert(endpoint_id.to_string(), pending);
+        insert_pending(
+            &mut *self.pending_nearby_invites.write().await,
+            endpoint_id.to_string(),
+            pending,
+        );
 
         Ok(true)
     }
@@ -2787,6 +2831,26 @@ mod tests {
         assert!(!access.invite_link_open(later));
         assert!(!access.redeem_invite_link("tok", later));
         assert!(access.invite_links.is_empty(), "expired tokens are dropped");
+    }
+
+    /// An unanswered invite stops being honoured once it expires, and expired
+    /// ones are dropped when the next is recorded.
+    #[test]
+    fn pending_invites_expire() {
+        let mut pending = HashMap::new();
+        let mut stale = PendingNearbyInvite::nearby("a".into(), "laptop".into(), String::new());
+        stale.expires_at = std::time::Instant::now() - Duration::from_secs(1);
+        pending.insert("old".to_string(), stale);
+        assert!(live_pending(&pending, "old").is_none(), "expired");
+
+        let fresh = PendingNearbyInvite::nearby("b".into(), "laptop".into(), String::new());
+        let generation = fresh.generation;
+        insert_pending(&mut pending, "new".to_string(), fresh);
+        assert!(!pending.contains_key("old"), "pruned on insert");
+        assert_eq!(live_pending(&pending, "new").map(|i| i.generation), Some(generation));
+
+        let newer = PendingNearbyInvite::nearby("b".into(), "laptop".into(), String::new());
+        assert_ne!(newer.generation, generation, "a re-invite is told apart");
     }
 
     fn probe_reply(endpoint_id: &str) -> DeviceInfo {
