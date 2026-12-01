@@ -4,7 +4,6 @@ import { Dialog as SheetPrimitive } from '@base-ui/react/dialog'
 import { XIcon } from 'lucide-react'
 import { useRef } from 'react'
 import { cn } from '@/lib/utils'
-import { getWebAppOverlayContainer } from '@/lib/platformStyles'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 
@@ -84,11 +83,10 @@ function SheetPopup({
 	 */
 	safeArea?: boolean
 }) {
-	const overlayContainer = getWebAppOverlayContainer()
 	const popupRef = useRef<HTMLDivElement>(null)
 
 	return (
-		<SheetPortal container={overlayContainer}>
+		<SheetPortal>
 			<SheetBackdrop />
 			<SheetViewport inset={inset} side={side}>
 				<SheetPrimitive.Popup

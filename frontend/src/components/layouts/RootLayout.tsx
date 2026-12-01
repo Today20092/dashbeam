@@ -9,13 +9,11 @@ import {
 	IS_MOBILE,
 	IS_PAIRING_CAPABLE,
 	IS_UPDATER_AVAILABLE,
-	IS_WEB,
 } from '@/lib/platform'
 import { useCopyProgressStore } from '@/store/copy-progress-store'
 import { useAutostartFirstRun } from '../../hooks/useAutostartFirstRun'
 import { useShareIntake } from '../../hooks/useShareIntake'
 import { useTrayLabels } from '../../hooks/useTrayLabels'
-import { AppFooter } from '../AppFooter'
 import { AppUpdater } from '../common/AppUpdater'
 import { FileCopyProgressDialog } from '../common/FileCopyProgressDialog'
 import { DeviceNodeSync } from '../pairing/DeviceNodeSync'
@@ -71,13 +69,7 @@ export function RootLayout() {
 				{IS_PAIRING_CAPABLE && <VerificationSheet />}
 				{IS_MOBILE && <ShareIntake />}
 				<CopyProgress />
-				<main
-					className={
-						IS_WEB
-							? 'h-full flex flex-col relative glass-background select-none bg-background'
-							: 'h-dvh min-h-screen flex flex-col relative glass-background select-none bg-background'
-					}
-				>
+				<main className="h-dvh flex flex-col relative glass-background select-none bg-background">
 					{IS_LINUX && !IS_ANDROID && <TitleBar title={t('appTitle')} />}
 
 					{IS_MACOS && (
@@ -86,7 +78,6 @@ export function RootLayout() {
 					<div className="min-h-0 flex-1">
 						<Outlet />
 					</div>
-					<AppFooter />
 				</main>
 			</SenderProvider>
 		</ReceiverProvider>
