@@ -48,6 +48,8 @@ import { useSenderStore } from '@/store/sender-store'
 import { useUnfinishedSendsStore } from '@/store/unfinished-sends-store'
 
 const UNDO_SECONDS = 5
+/** How long a recipient can sit on the relay before the row says so. */
+const RELAY_GRACE_MS = 5000
 
 const toContact = (d: PairedDevice): Contact => ({
 	name: contactName(d),
@@ -292,14 +294,30 @@ export function SendPage() {
 					status: t('common:sendScreen.delivered'),
 					tone: 'success',
 				}
-			if (peer?.state === 'sending')
+			if (peer?.state === 'sending') {
+				const speed = peer.speedBps
+					? `${formatFileSize(peer.speedBps)}/s`
+					: t('common:sendScreen.sending')
+				// Connections start on the relay and usually go direct within
+				// seconds; only call it relay once it has stayed there.
+				const stuckOnRelay =
+					peer.relaySince !== undefined &&
+					Date.now() - peer.relaySince >= RELAY_GRACE_MS
+				const route =
+					peer.route === 'local'
+						? t('common:sendScreen.routeLocal')
+						: peer.route === 'direct'
+							? t('common:sendScreen.routeDirect')
+							: stuckOnRelay
+								? t('common:sendScreen.routeRelay')
+								: null
 				return {
 					contact,
 					value,
-					status: peer.speedBps
-						? `${formatFileSize(peer.speedBps)}/s`
-						: t('common:sendScreen.sending'),
+					status: route ? `${route} · ${speed}` : speed,
+					hint: stuckOnRelay ? t('common:sendScreen.relayHint') : undefined,
 				}
+			}
 			return {
 				contact,
 				value: 0,

@@ -63,23 +63,31 @@ impl AccessState {
 /// can complete over the relay before hole punching validates a direct path.
 const UNPAIRED_DIRECT_PATH_DEADLINE: Duration = Duration::from_secs(3);
 
-/// Poll interval while waiting out [`UNPAIRED_DIRECT_PATH_DEADLINE`].
-const UNPAIRED_DIRECT_PATH_POLL: Duration = Duration::from_millis(100);
-
 /// Waits up to [`UNPAIRED_DIRECT_PATH_DEADLINE`] for `conn` to have a direct
 /// (non-relay) path. Not a LAN check — a successful hole punch counts too —
 /// but it shuts out strangers reaching us relay-only with just our endpoint id.
 async fn has_direct_path(conn: &Connection) -> bool {
-    let deadline = tokio::time::Instant::now() + UNPAIRED_DIRECT_PATH_DEADLINE;
-    loop {
-        if conn.paths().iter().any(|path| path.is_ip()) {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep(UNPAIRED_DIRECT_PATH_POLL).await;
+    use iroh::endpoint::PathEvent;
+    use n0_future::StreamExt;
+
+    // Subscribe before checking the snapshot so a path opening in between isn't missed.
+    let mut events = conn.path_events();
+    let direct_now = || conn.paths().iter().any(|path| path.is_ip());
+    if direct_now() {
+        return true;
     }
+    tokio::time::timeout(UNPAIRED_DIRECT_PATH_DEADLINE, async {
+        while let Some(event) = events.next().await {
+            match event {
+                PathEvent::Opened { remote_addr, .. } if remote_addr.is_ip() => return true,
+                PathEvent::Lagged { .. } if direct_now() => return true,
+                _ => {}
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[derive(Debug)]
@@ -957,22 +965,22 @@ impl NodeService {
         paired_connections.attach_runtime(runtime.clone());
         let connections_supervisor = paired_connections.start();
 
-        let lan_discovery = if should_publish_mdns(access.read().await.discoverability) {
+        let lan_discovery = {
             let endpoint = {
                 let runtime = runtime.lock().await;
                 runtime.endpoint.clone()
             };
             start_lan_discovery(
                 &endpoint,
+                should_publish_mdns(access.read().await.discoverability),
                 nearby.clone(),
                 access.clone(),
                 paired_connections.clone(),
                 runtime.clone(),
                 app_handle.clone(),
                 &nearby_unavailable,
+                network_ready.clone(),
             )
-        } else {
-            None
         };
 
         Ok(Self {
@@ -1092,21 +1100,19 @@ impl NodeService {
         *self.relay_mode.lock().await = relay_mode;
         *self.discovery_mode.lock().await = discovery_mode;
 
-        if should_publish_mdns(self.access.read().await.discoverability) {
-            let discovery = start_lan_discovery(
-                &endpoint,
-                self.nearby.clone(),
-                self.access.clone(),
-                self.paired_connections.clone(),
-                self.runtime.clone(),
-                self.app_handle.clone(),
-                &self.nearby_unavailable,
-            );
-            *self.lan_discovery.lock().await = discovery;
-        } else {
-            // Off is a choice, not a failure: clear any stale reason.
-            *self.nearby_unavailable.write().expect("nearby_unavailable") = None;
-        }
+        // Under `Off` mDNS still runs, listen-only, so paired peers resolve offline.
+        let discovery = start_lan_discovery(
+            &endpoint,
+            should_publish_mdns(self.access.read().await.discoverability),
+            self.nearby.clone(),
+            self.access.clone(),
+            self.paired_connections.clone(),
+            self.runtime.clone(),
+            self.app_handle.clone(),
+            &self.nearby_unavailable,
+            self.network_ready.clone(),
+        );
+        *self.lan_discovery.lock().await = discovery;
 
         Ok(())
     }
@@ -2192,19 +2198,28 @@ impl LanDiscoveryHandle {
 /// keeps working with pairing codes and relays.
 fn start_lan_discovery(
     endpoint: &Endpoint,
+    advertise: bool,
     nearby: Arc<Mutex<NearbyRegistry>>,
     access: Arc<RwLock<AccessState>>,
     paired_connections: Arc<PairedConnectionManager>,
     runtime: Arc<Mutex<NodeRuntime>>,
     app_handle: AppHandle,
     unavailable: &Arc<std::sync::RwLock<Option<String>>>,
+    network_ready: Arc<AtomicBool>,
 ) -> Option<LanDiscoveryHandle> {
     let (tx, rx) = mpsc::unbounded_channel();
-    match LanDiscovery::start(endpoint, tx) {
+    match LanDiscovery::start(endpoint, advertise, tx) {
         Ok(pump) => {
             *unavailable.write().expect("nearby_unavailable") = None;
-            let consumer =
-                spawn_lan_event_loop(rx, nearby, access, paired_connections, runtime, app_handle);
+            let consumer = spawn_lan_event_loop(
+                rx,
+                nearby,
+                access,
+                paired_connections,
+                runtime,
+                app_handle,
+                network_ready,
+            );
             Some(LanDiscoveryHandle { pump, consumer })
         }
         Err(err) => {
@@ -2230,11 +2245,19 @@ fn spawn_lan_event_loop(
     paired_connections: Arc<PairedConnectionManager>,
     runtime: Arc<Mutex<NodeRuntime>>,
     app_handle: AppHandle,
+    network_ready: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         while let Some(event) = rx.recv().await {
             match event {
                 LanEvent::Appeared { endpoint_id } => {
+                    // A LAN sighting proves the network works even with no relay
+                    // (offline Wi-Fi), so don't leave the UI stuck at "connecting".
+                    if !network_ready.swap(true, Ordering::SeqCst) {
+                        if let Some(handle) = &app_handle {
+                            let _ = handle.emit_event("device-node-network-ready");
+                        }
+                    }
                     let is_paired = is_paired_endpoint(&access, &endpoint_id).await;
                     let outcome = nearby.lock().await.observe(
                         &endpoint_id,
@@ -2509,8 +2532,8 @@ async fn build_runtime(
             builder
         }
         DiscoveryModeOption::Default => {
+            // N0 already publishes and resolves via n0's DNS.
             protocol::with_system_ca_if_custom(Endpoint::builder(presets::N0), custom_infra)
-                .address_lookup(PkarrPublisher::n0_dns())
         }
     };
 
