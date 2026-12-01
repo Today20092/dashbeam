@@ -1112,6 +1112,10 @@ impl NodeService {
     /// advertising: iroh 1.0.3 can't unregister an address-lookup service from
     /// a live endpoint, and toggling would leak an actor per switch.
     ///
+    /// The served share carries over to the new router. Transfers in flight
+    /// on the old endpoint, either way, fail: the sender reports that peer as
+    /// failed and the receiver keeps its partial store to resume.
+    ///
     /// Callers must already hold `self.network_transition`; this doesn't
     /// acquire it.
     async fn rebuild_network(

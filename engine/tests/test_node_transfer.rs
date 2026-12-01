@@ -218,3 +218,27 @@ async fn a_nearby_invitee_pulls_from_the_control_endpoint() {
     receive(&carol, ticket, out.clone()).await;
     assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"nearby");
 }
+
+/// A network rebuild (here: discoverability `Off`) replaces the control
+/// endpoint; the share stays served from the new one.
+#[tokio::test]
+async fn the_share_stays_served_across_a_network_rebuild() {
+    let (alice, bob) = spawn_paired_nodes().await;
+    let fixture = TestFixture::new();
+    let file = fixture.create_file("a.txt", b"rebuilt");
+    let share = start_share_items(vec![file], SendOptions::default(), &None, None)
+        .await
+        .expect("share");
+    let _served = alice.serve_share(&share);
+
+    alice.set_discoverability(Discoverability::Off).await;
+    alice
+        .invite_paired_device(&bob.endpoint_id(), &share.ticket, 1, 7)
+        .await
+        .expect("invite after rebuild");
+    wait_until("bob to get the invite", DEADLINE, || invited_ticket(&bob).is_some()).await;
+
+    let out = fixture.output_dir();
+    receive(&bob, invited_ticket(&bob).unwrap(), out.clone()).await;
+    assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"rebuilt");
+}
