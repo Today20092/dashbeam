@@ -2,10 +2,10 @@ import { motion } from 'motion/react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { IS_MOBILE, IS_WEB } from '@/lib/platform'
 import { cn } from '@/lib/utils'
-import { RelayChangeGuard } from '../settings/relay'
 import SettingSidebar from '../setting-sidebar'
+import { RelayChangeGuard } from '../settings/relay'
 import { ScrollArea } from '../ui/scroll-area'
-import { SidebarProvider, SidebarInset } from '../ui/sidebar'
+import { SidebarInset, SidebarProvider } from '../ui/sidebar'
 
 export function SettingLayout() {
 	const location = useLocation()
