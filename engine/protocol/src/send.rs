@@ -169,6 +169,36 @@ pub struct ShareSessionOutcome<S> {
     pub completed_peers: Arc<AtomicUsize>,
 }
 
+/// How long a send waits for a home relay before minting its ticket. Enough to pick up a
+/// reachable relay; offline (LAN, no internet) the ticket still carries direct addresses.
+const RELAY_WAIT: Duration = Duration::from_secs(5);
+/// Relay-only endpoints (browser build) have no direct addresses, so they keep waiting.
+const RELAY_ONLY_WAIT: Duration = Duration::from_secs(30);
+
+/// Wait (bounded) for the home relay, then build the ticket from whatever `addr()` has.
+/// A relay timeout is never an error: the direct addresses may be all the receiver needs.
+async fn ticket_after_relay_wait(
+    endpoint: &Endpoint,
+    relay_mode: &RelayMode,
+    ticket_type: AddrInfoOptions,
+    hash: iroh_blobs::Hash,
+    wait: Duration,
+) -> BlobTicket {
+    if !matches!(relay_mode, RelayMode::Disabled) {
+        let online = timeout(wait, endpoint.online()).await.is_ok()
+            || (endpoint.addr().ip_addrs().next().is_none()
+                && timeout(RELAY_ONLY_WAIT.saturating_sub(wait), endpoint.online())
+                    .await
+                    .is_ok());
+        if !online {
+            tracing::warn!("relay unreachable; ticket carries direct addresses only");
+        }
+    }
+    let mut addr = endpoint.addr();
+    apply_options(&mut addr, ticket_type);
+    BlobTicket::new(addr, hash, BlobFormat::HashSeq)
+}
+
 pub async fn run_share_session<S>(
     endpoint: Endpoint,
     store: S,
@@ -199,20 +229,8 @@ where
         .accept(METADATA_ALPN, MetadataProtocol { metadata })
         .spawn();
 
-    let ep = router.endpoint();
-    timeout(Duration::from_secs(30), async move {
-        if !matches!(relay_mode, RelayMode::Disabled) {
-            let _ = ep.online().await;
-        }
-    })
-    .await?;
-
     let hash = temp_tag.hash();
-
-    let mut addr = router.endpoint().addr();
-    apply_options(&mut addr, ticket_type);
-
-    let ticket = BlobTicket::new(addr, hash, BlobFormat::HashSeq);
+    let ticket = ticket_after_relay_wait(router.endpoint(), &relay_mode, ticket_type, hash, RELAY_WAIT).await;
 
     Ok(ShareSessionOutcome {
         ticket: ticket.to_string(),
@@ -248,17 +266,8 @@ pub async fn run_share_on_endpoint(
         completed_peers.clone(),
     ));
 
-    timeout(Duration::from_secs(30), async move {
-        if !matches!(relay_mode, RelayMode::Disabled) {
-            let _ = endpoint.online().await;
-        }
-    })
-    .await?;
-
     let hash = temp_tag.hash();
-    let mut addr = endpoint.addr();
-    apply_options(&mut addr, ticket_type);
-    let ticket = BlobTicket::new(addr, hash, BlobFormat::HashSeq);
+    let ticket = ticket_after_relay_wait(endpoint, &relay_mode, ticket_type, hash, RELAY_WAIT).await;
 
     Ok(ShareSessionOutcome {
         ticket: ticket.to_string(),
@@ -775,7 +784,31 @@ async fn show_provide_progress_with_logging(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_sizes_probe_request, transfer_payload_complete};
+    use super::{is_sizes_probe_request, ticket_after_relay_wait, transfer_payload_complete};
+    use crate::time_compat::Duration;
+    use crate::types::AddrInfoOptions;
+    use iroh::endpoint::{presets, RelayMode};
+
+    #[tokio::test]
+    async fn relay_timeout_still_mints_ticket_with_direct_addresses() {
+        // Nothing listens on port 1, so the relay never comes online (as on an offline LAN).
+        let relay_mode = RelayMode::custom(["http://127.0.0.1:1".parse().unwrap()]);
+        let endpoint = iroh::Endpoint::builder(presets::Minimal)
+            .relay_mode(relay_mode.clone())
+            .bind()
+            .await
+            .unwrap();
+        let ticket = ticket_after_relay_wait(
+            &endpoint,
+            &relay_mode,
+            AddrInfoOptions::RelayAndAddresses,
+            iroh_blobs::Hash::new(b"x"),
+            Duration::from_millis(500),
+        )
+        .await;
+        assert!(ticket.addr().ip_addrs().next().is_some(), "ticket lacks direct addresses");
+        endpoint.close().await;
+    }
     use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt, ChunkRangesSeq};
 
     #[test]

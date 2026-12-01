@@ -970,6 +970,7 @@ impl NodeService {
                 runtime.clone(),
                 app_handle.clone(),
                 &nearby_unavailable,
+                network_ready.clone(),
             )
         } else {
             None
@@ -1101,6 +1102,7 @@ impl NodeService {
                 self.runtime.clone(),
                 self.app_handle.clone(),
                 &self.nearby_unavailable,
+                self.network_ready.clone(),
             );
             *self.lan_discovery.lock().await = discovery;
         } else {
@@ -2192,13 +2194,14 @@ fn start_lan_discovery(
     runtime: Arc<Mutex<NodeRuntime>>,
     app_handle: AppHandle,
     unavailable: &Arc<std::sync::RwLock<Option<String>>>,
+    network_ready: Arc<AtomicBool>,
 ) -> Option<LanDiscoveryHandle> {
     let (tx, rx) = mpsc::unbounded_channel();
     match LanDiscovery::start(endpoint, tx) {
         Ok(pump) => {
             *unavailable.write().expect("nearby_unavailable") = None;
             let consumer =
-                spawn_lan_event_loop(rx, nearby, access, paired_connections, runtime, app_handle);
+                spawn_lan_event_loop(rx, nearby, access, paired_connections, runtime, app_handle, network_ready);
             Some(LanDiscoveryHandle { pump, consumer })
         }
         Err(err) => {
@@ -2224,11 +2227,19 @@ fn spawn_lan_event_loop(
     paired_connections: Arc<PairedConnectionManager>,
     runtime: Arc<Mutex<NodeRuntime>>,
     app_handle: AppHandle,
+    network_ready: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         while let Some(event) = rx.recv().await {
             match event {
                 LanEvent::Appeared { endpoint_id } => {
+                    // A LAN sighting proves the network works even with no relay
+                    // (offline Wi-Fi), so don't leave the UI stuck at "connecting".
+                    if !network_ready.swap(true, Ordering::SeqCst) {
+                        if let Some(handle) = &app_handle {
+                            let _ = handle.emit_event("device-node-network-ready");
+                        }
+                    }
                     let is_paired = is_paired_endpoint(&access, &endpoint_id).await;
                     let outcome = nearby.lock().await.observe(
                         &endpoint_id,
