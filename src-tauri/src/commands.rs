@@ -277,9 +277,9 @@ pub async fn send_items(
                 tracing::error!(
                     target: "dashbeam::_events::transfer::send_failed",
                     item_count = path_bufs.len(),
-                    %error,
+                    error = format!("{error:#}"),
                 );
-                format!("Failed to start sharing: {}", error)
+                format!("Failed to start sharing: {error:#}")
             })?;
         if let Some(payload) = relay_fallback_event_payload("send", fell_back_to_public) {
             // Surface the selected custom->public fallback once the share has
