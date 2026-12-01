@@ -5,7 +5,7 @@ use crate::history::{
 };
 use crate::state::{AppStateMutex, ShareHandle};
 use engine::{
-    build_discovery_mode, download, fetch_metadata, get_relay_status as engine_get_relay_status,
+    build_discovery_mode, fetch_metadata, get_relay_status as engine_get_relay_status,
     resolve_relay_mode_with_fallback, start_share_items,
     verify_discovery as engine_verify_discovery, verify_relays as engine_verify_relays,
     AddrInfoOptions, AppHandle, DeviceInfo, Discoverability, EventEmitter, FileMetadata,
@@ -250,6 +250,10 @@ pub async fn send_items(
                 payload_bytes: metadata.size,
                 item_count: metadata.item_count,
                 path_type: path_type_from_mime(metadata.mime_type.as_deref()),
+                source_paths: path_bufs
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
                 ..Default::default()
             },
         );
@@ -571,7 +575,16 @@ pub async fn receive_file(
         let _ = app_handle.emit(engine::events::RELAY_FELL_BACK, payload);
     }
 
-    let result = download(ticket, options, boxed_handle, cancel_rx).await;
+    // Desktop and iOS write straight to the destination, so a taken name is
+    // asked about. Android exports into empty staging and its copy step names
+    // the files, so there is nothing to ask there.
+    #[cfg(not(target_os = "android"))]
+    let conflict_choice = state.lock().await.sessions.arm_conflict_choice();
+    #[cfg(target_os = "android")]
+    let conflict_choice = None;
+    let result =
+        engine::download_with_conflict_choice(ticket, options, boxed_handle, cancel_rx, conflict_choice)
+            .await;
 
     // Success deletes the store automatically (armed guard). A cancel or
     // a network error keeps the partial for same-session retry, so record
@@ -895,6 +908,25 @@ fn ensure_dir_writable(dir: &Path) -> std::io::Result<()> {
     std::fs::write(&probe_path, b"probe")?;
     std::fs::remove_file(probe_path)?;
     Ok(())
+}
+
+/// Answers a `receive-conflicts-pending` question: replace the existing files,
+/// or keep both. Never called means keep both.
+#[tauri::command]
+pub async fn resolve_receive_conflicts(
+    replace: bool,
+    state: State<'_, AppStateMutex>,
+) -> Result<(), String> {
+    let policy = if replace {
+        engine::ConflictPolicy::Replace
+    } else {
+        engine::ConflictPolicy::KeepBoth
+    };
+    if state.lock().await.sessions.choose_conflicts(policy) {
+        Ok(())
+    } else {
+        Err("No receive is waiting for a conflict choice".to_string())
+    }
 }
 
 /// Cancel the currently active receive, if any.

@@ -24,9 +24,9 @@ export function ReceivePage() {
 	// engine-gap: a ticket receive carries no sender identity, so the face is generic.
 	const sender: Contact = { name: t('common:receiveScreen.sender') }
 
-	// Name conflicts (and other receive outcomes) arrive through `alertDialog`;
-	// the engine already renamed the files, so the sheet only reports it.
-	// engine-gap: keep-both / replace choice before writing.
+	// Receive outcomes arrive through `alertDialog`, including which files were
+	// renamed after the user chose keep both. The choice itself is asked before
+	// writing by ReceiveConflictSheet (mounted in ReceiverProvider).
 	const notice = (
 		<Drawer
 			open={r.alertDialog.isOpen}

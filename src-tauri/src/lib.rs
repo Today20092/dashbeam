@@ -157,6 +157,7 @@ pub fn run() {
             stop_sharing,
             receive_file,
             cancel_receive,
+            resolve_receive_conflicts,
             list_transfer_history,
             delete_transfer_record,
             transfer_open_target,

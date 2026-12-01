@@ -29,6 +29,33 @@ pub const RECEIVE_CONFLICTS: &str = "receive-conflicts";
 pub const RECEIVE_COMPLETED: &str = "receive-completed";
 /// A custom relay fell back to public relays. Payload is the stage: `send` or `receive`.
 pub const RELAY_FELL_BACK: &str = "relay-fell-back";
+/// Sender: one recipient's own progress or outcome; payload is a [`PeerProgress`].
+/// A share pulled by several devices emits one stream per device, next to the
+/// share-wide `transfer-progress`.
+pub const PEER_PROGRESS: &str = "peer-progress";
+/// Receiver: names that already exist at the destination, before anything is
+/// written (JSON array of relative names). The shell answers keep-both or replace.
+pub const RECEIVE_CONFLICTS_PENDING: &str = "receive-conflicts-pending";
+
+/// Where one recipient's download stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PeerState {
+    Sending,
+    Completed,
+    Failed,
+}
+
+/// Payload of [`PEER_PROGRESS`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerProgress {
+    pub endpoint_id: String,
+    pub bytes: u64,
+    pub total: u64,
+    pub speed_bps: f64,
+    pub state: PeerState,
+}
 
 /// Completion payload for `transfer-completed` and `receive-completed`.
 ///
@@ -95,6 +122,26 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({ "durationMs": 10, "bytes": 2048, "totalBytes": 4096 })
+        );
+    }
+
+    #[test]
+    fn peer_progress_wire_shape_is_pinned() {
+        assert_eq!(PEER_PROGRESS, "peer-progress");
+        assert_eq!(RECEIVE_CONFLICTS_PENDING, "receive-conflicts-pending");
+        let json = serde_json::to_value(PeerProgress {
+            endpoint_id: "abc".into(),
+            bytes: 5,
+            total: 10,
+            speed_bps: 2.5,
+            state: PeerState::Failed,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "endpointId": "abc", "bytes": 5, "total": 10, "speedBps": 2.5, "state": "failed"
+            })
         );
     }
 

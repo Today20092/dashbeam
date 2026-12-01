@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+	confirmSend,
+	markMissing,
+	needsConfirm,
+	nextDueSend,
+	QUEUED_CONFIRM_AFTER_MS,
 	type RecordContext,
 	recordSend,
 	restoreSends,
@@ -115,4 +120,95 @@ test('resume does not start when a file is missing, and reports it', async () =>
 	assert.deepEqual(checked, ['/a', '/unplugged/b'])
 	assert.deepEqual(offered, [])
 	assert.equal(missing, 1)
+})
+
+const queued = {
+	endpointId: 'e1',
+	deviceName: 'Phone',
+	status: 'queued' as const,
+}
+
+test('each device gets its own record for the same selection', () => {
+	let records = recordSend(
+		[],
+		{ ...base, paths: ['/a'], status: 'failed' },
+		desktop
+	)
+	records = recordSend(
+		records,
+		{ ...base, endpointId: 'e2', paths: ['/a'], status: 'failed' },
+		desktop
+	)
+	assert.equal(records.length, 2)
+	assert.equal(settleSends(records, ['/a'], 'e2').length, 1)
+})
+
+test('queued sends never age out, unlike paused ones', () => {
+	const records = recordSend([], { ...queued, paths: ['/q'] }, desktop)
+	const later = NOW + 30 * UNFINISHED_SEND_MAX_AGE_MS
+	assert.equal(restoreSends(records, { isWeb: false, now: later }).length, 1)
+})
+
+test('a queued send stays queued when an attempt fails or is stopped', () => {
+	const records = recordSend([], { ...queued, paths: ['/q'] }, desktop)
+	for (const status of ['failed', 'paused'] as const) {
+		const again = recordSend(
+			records,
+			{ ...queued, paths: ['/q'], status },
+			desktop
+		)
+		assert.equal(again[0].status, 'queued')
+		assert.equal(again[0].id, records[0].id)
+	}
+})
+
+test('after a week a queued send asks first, and a yes starts a new week', () => {
+	const [record] = recordSend([], { ...queued, paths: ['/q'] }, desktop)
+	assert.equal(needsConfirm(record, NOW + QUEUED_CONFIRM_AFTER_MS - 1), false)
+	const week = NOW + QUEUED_CONFIRM_AFTER_MS
+	assert.equal(needsConfirm(record, week), true)
+	const [confirmed] = confirmSend([record], record.id, week)
+	assert.equal(needsConfirm(confirmed, week + 1), false)
+	assert.equal(needsConfirm({ ...record, status: 'paused' }, week), false)
+})
+
+test('the next due send needs an online device, present files and no pending question', () => {
+	const records = recordSend([], { ...queued, paths: ['/q'] }, desktop)
+	const ctx = (online: boolean, now = NOW) => ({
+		now,
+		isOnline: () => online,
+		tried: new Set<string>(),
+	})
+	assert.equal(nextDueSend(records, ctx(false)), null)
+	assert.equal(nextDueSend(records, ctx(true))?.id, records[0].id)
+	assert.equal(
+		nextDueSend(markMissing(records, records[0].id), ctx(true)),
+		null
+	)
+	assert.equal(
+		nextDueSend(records, ctx(true, NOW + QUEUED_CONFIRM_AFTER_MS)),
+		null
+	)
+	assert.equal(
+		nextDueSend(records, { ...ctx(true), tried: new Set([records[0].id]) }),
+		null
+	)
+	const paused = recordSend([], { ...base, paths: ['/p'] }, desktop)
+	assert.equal(nextDueSend(paused, ctx(true)), null)
+})
+
+test('records persisted before the outbox existed still load', () => {
+	const legacy = [
+		{
+			id: '1',
+			paths: ['/a'],
+			endpointId: 'e1',
+			deviceName: 'D',
+			status: 'failed',
+			at: NOW,
+		},
+	]
+	const [restored] = restoreSends(legacy as UnfinishedSend[], desktop)
+	assert.equal(restored.status, 'failed')
+	assert.equal(needsConfirm(restored, NOW + QUEUED_CONFIRM_AFTER_MS), false)
 })

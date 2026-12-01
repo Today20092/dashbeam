@@ -28,7 +28,8 @@ import {
 } from '@/components/ui/drawer'
 import { useDragDrop } from '@/hooks/useDragDrop'
 import { useSelectionDetails } from '@/hooks/useSelectionDetails'
-import { useSender } from '@/hooks/useSender'
+import { useSenderContext } from '@/components/sender/SenderProvider'
+import { toastManager } from '@/components/ui/toast'
 import { useTranslation } from '@/i18n'
 import {
 	contactName,
@@ -40,11 +41,11 @@ import {
 import { IS_WEB } from '@/lib/platform'
 import { buildReceiveLink } from '@/lib/receive-link'
 import { getPathBaseName, totalSize } from '@/lib/selection-summary'
-import type { TransferRecord } from '@/lib/transfer-history'
-import { listTransferHistory } from '@/lib/transfer-history-api'
+import type { PeerProgress } from '@/lib/transfer-events'
 import { copyTextToClipboard, formatFileSize } from '@/lib/utils'
 import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useSenderStore } from '@/store/sender-store'
+import { useUnfinishedSendsStore } from '@/store/unfinished-sends-store'
 
 const UNDO_SECONDS = 5
 
@@ -55,12 +56,15 @@ const toContact = (d: PairedDevice): Contact => ({
 	presence: isMyDevice(d) ? 'mine' : d.online ? 'online' : 'offline',
 })
 
-const canSendTo = (d: PairedDevice) => d.online && isPairedDeviceActive(d)
+/** A recipient row that will not change any more. */
+const isSettled = (peer: PeerProgress | undefined) =>
+	peer !== undefined && peer.state !== 'sending'
 
 export function SendPage() {
 	const { t } = useTranslation()
 	const navigate = useNavigate()
-	const sender = useSender()
+	// The app-wide sender: a second useSender() would subscribe to every event twice.
+	const sender = useSenderContext()
 	const {
 		viewState,
 		ticket,
@@ -77,7 +81,11 @@ export function SendPage() {
 		stopSharing,
 		closeAlert,
 		resetForNewTransfer,
+		resumeSend,
 	} = sender
+	const peerProgress = useSenderStore((s) => s.peerProgress)
+	const unfinishedSends = useUnfinishedSendsStore((s) => s.sends)
+	const addUnfinished = useUnfinishedSendsStore((s) => s.add)
 	const drag = useDragDrop(handleFileSelect, handleFilesSelect)
 	const { mimeTypes, sizes } = useSelectionDetails(selectedPaths)
 
@@ -109,23 +117,8 @@ export function SendPage() {
 		sendTo && !selectedPaths.length ? sendTo : null
 	)
 	const [undo, setUndo] = useState<{ id: string; left: number } | null>(null)
-	const [unfinished, setUnfinished] = useState<TransferRecord | null>(null)
 	const invitedFor = useRef<string | null>(null)
-
-	// engine-gap: outbox persistence — sends can't be resumed from history (no paths kept)
-	useEffect(() => {
-		listTransferHistory()
-			.then((records) =>
-				setUnfinished(
-					records.find(
-						(r) =>
-							r.direction === 'send' &&
-							(r.status === 'interrupted' || r.status === 'failed')
-					) ?? null
-				)
-			)
-			.catch(() => setUnfinished(null))
-	}, [])
+	const unfinished = unfinishedSends.find((s) => s.status !== 'queued')
 
 	// Invite every recipient once the share has a ticket. All calls start in the same
 	// tick so the hook's one-invite-at-a-time guard (stale closure) lets each through.
@@ -139,9 +132,36 @@ export function SendPage() {
 		}
 	}, [ticket, recipients, onInvitePairedDevice])
 
-	const send = async (ids: string[]) => {
-		if (!ids.length || !selectedPaths.length) return
+	/** Offline devices go to the Outbox and are sent to once they are online. */
+	const queue = (ids: string[]) => {
+		for (const id of ids) {
+			const name = byId(id)?.display_name ?? null
+			addUnfinished(
+				{
+					paths: useSenderStore.getState().selectedPaths,
+					endpointId: id,
+					deviceName: name,
+					status: 'queued',
+				},
+				{ isWeb: IS_WEB, now: Date.now() }
+			)
+			toastManager.add({
+				title: t('common:sendScreen.queued', { name: name ?? id.slice(0, 8) }),
+				type: 'info',
+			})
+		}
+	}
+
+	const send = async (picks: string[]) => {
+		if (!picks.length || !selectedPaths.length) return
+		const ids = picks.filter((id) => byId(id)?.online)
+		queue(picks.filter((id) => !ids.includes(id)))
+		if (!ids.length) {
+			await finish()
+			return
+		}
 		setResults({})
+		useSenderStore.getState().clearPeerProgress()
 		setRecipients(ids)
 		if (!useSenderStore.getState().ticket) {
 			await startSharing()
@@ -177,7 +197,8 @@ export function SendPage() {
 
 	const onFace = (i: number) => {
 		const d = devices[i]
-		if (!d || !canSendTo(d)) return
+		// Offline devices can be picked too: their send waits in the Outbox.
+		if (!d || !isPairedDeviceActive(d)) return
 		if (!selectedPaths.length) return setFaceFirst(d.endpoint_id)
 		setPicked((p) =>
 			p.includes(d.endpoint_id)
@@ -230,11 +251,16 @@ export function SendPage() {
 
 	// ---------- sending to contacts ----------
 	if (recipients) {
-		const done = viewState === 'SUCCESS'
+		// A peer whose request ended short (a resume) reports no outcome; the
+		// share completing settles it. A peer that never started stays waiting.
+		const shareDone = viewState === 'SUCCESS'
+		const resumedDone = (id: string) =>
+			shareDone && peerProgress[id]?.state === 'sending'
 		const rows: Recipient[] = recipients.map((id) => {
 			const d = byId(id)
 			const contact = d ? toContact(d) : { name: id.slice(0, 8) }
 			const ok = results[id]
+			const peer = peerProgress[id]
 			const status = pairedInviteStatus[id]
 			if (ok === false)
 				return {
@@ -243,20 +269,35 @@ export function SendPage() {
 					status: t('common:sendScreen.failed'),
 					tone: 'error',
 				}
-			// engine-gap: multi-recipient fan-out progress — one share-wide progress, shown on every accepted recipient
-			if (done && ok)
+			if (peer?.state === 'declined')
+				return {
+					contact,
+					value: 0,
+					status: t('common:sendScreen.declined'),
+					tone: 'error',
+				}
+			const value =
+				peer && peer.total > 0 ? Math.round((peer.bytes / peer.total) * 100) : 0
+			if (peer?.state === 'failed')
+				return {
+					contact,
+					value,
+					status: t('common:sendScreen.peerFailed'),
+					tone: 'error',
+				}
+			if (peer?.state === 'completed' || resumedDone(id))
 				return {
 					contact,
 					value: 100,
 					status: t('common:sendScreen.delivered'),
 					tone: 'success',
 				}
-			if (viewState === 'TRANSPORTING' && ok)
+			if (peer?.state === 'sending')
 				return {
 					contact,
-					value: pct,
-					status: transferProgress?.speedBps
-						? `${formatFileSize(transferProgress.speedBps)}/s`
+					value,
+					status: peer.speedBps
+						? `${formatFileSize(peer.speedBps)}/s`
 						: t('common:sendScreen.sending'),
 				}
 			return {
@@ -268,6 +309,10 @@ export function SendPage() {
 						: t('common:sendScreen.asking'),
 			}
 		})
+		const done = recipients.every(
+			(id) =>
+				results[id] === false || isSettled(peerProgress[id]) || resumedDone(id)
+		)
 		return (
 			<ScreenShell
 				title={t(done ? 'common:sendScreen.sent' : 'common:sendScreen.sending')}
@@ -399,14 +444,14 @@ export function SendPage() {
 							<Button
 								size="sm"
 								variant="ghost"
-								onClick={() => navigate('/history')}
+								onClick={() => void resumeSend(unfinished)}
 							>
-								{t('common:sendScreen.seeHistory')}
+								{t('common:sender.unfinished.resume')}
 							</Button>
 						}
 					>
 						{t('common:sendScreen.unfinishedBody', {
-							name: unfinished.rootName,
+							name: getPathBaseName(unfinished.paths[0] ?? ''),
 						})}
 					</StatusNotice>
 				)}

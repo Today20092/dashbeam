@@ -258,3 +258,57 @@ test('a stop during the broadcast pause stays stopped', async () => {
 
 	assert.equal(useSenderStore.getState().viewState, 'IDLE')
 })
+
+const peer = (
+	endpointId: string,
+	state: 'sending' | 'completed' | 'failed'
+) => ({
+	endpointId,
+	bytes: state === 'completed' ? 100 : 40,
+	total: 100,
+	speedBps: 0,
+	state,
+})
+
+test('each recipient keeps its own progress and outcome', () => {
+	const h = harness()
+	useSenderStore.setState({ ...sharing, isBroadcastMode: true })
+	h.transfer.markOffered({ id: 'a', name: 'Laptop' })
+	h.transfer.markOffered({ id: 'b', name: 'Phone' })
+
+	h.transfer.onPeerProgress(peer('a', 'sending'))
+	h.transfer.onPeerProgress(peer('b', 'failed'))
+	h.transfer.onPeerProgress(peer('a', 'completed'))
+
+	const { peerProgress } = useSenderStore.getState()
+	assert.equal(peerProgress.a?.state, 'completed')
+	assert.equal(peerProgress.b?.state, 'failed')
+	// Only the failed recipient is kept for Resume, even in broadcast mode.
+	assert.deepEqual(
+		h.added.map((a) => [a.endpointId, a.status]),
+		[['b', 'failed']]
+	)
+	assert.deepEqual(h.settled, [{ paths: [PATH], offeredToId: 'a' }])
+})
+
+test('a failed recipient that was never offered (link) is kept without a device', () => {
+	const h = harness()
+	useSenderStore.setState(sharing)
+	h.transfer.onPeerProgress(peer('stranger', 'failed'))
+	assert.deepEqual(
+		h.added.map((a) => [a.endpointId, a.status]),
+		[[null, 'failed']]
+	)
+})
+
+test('stopping after offering to two devices records one paused send each', async () => {
+	const h = harness()
+	useSenderStore.setState(sharing)
+	h.transfer.markOffered({ id: 'a', name: 'Laptop' })
+	h.transfer.markOffered({ id: 'b', name: 'Phone' })
+	await h.transfer.stopSharing()
+	assert.deepEqual(
+		h.added.map((a) => a.endpointId),
+		['a', 'b']
+	)
+})

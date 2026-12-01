@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils'
 import { type Contact, ContactFace } from './ContactFace'
 
 export interface ContactRow {
+	/** React key when one contact has several rows (e.g. Outbox sends). */
+	id?: string
 	contact: Contact
 	status: string
 	tone?: 'muted' | 'success' | 'warning' | 'error'
@@ -39,7 +41,15 @@ export function ContactList({
 			)}
 			<ul className="-mx-2 flex flex-col">
 				{rows.map(
-					({ contact, status, tone = 'muted', badge, trailing, onClick }) => {
+					({
+						id,
+						contact,
+						status,
+						tone = 'muted',
+						badge,
+						trailing,
+						onClick,
+					}) => {
 						const body = (
 							<>
 								<ContactFace contact={contact} size={44} showLabel={false} />
@@ -73,7 +83,7 @@ export function ContactList({
 						// A trailing action sits beside the row button, never inside it.
 						return (
 							<li
-								key={contact.name + contact.device}
+								key={id ?? contact.name + contact.device}
 								className="flex items-center gap-2"
 							>
 								{onClick ? (

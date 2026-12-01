@@ -60,6 +60,8 @@ export interface TransferRecord {
 	conflictCount: number
 	resumableStorePath?: string
 	error?: string
+	/** Send only: the selected paths, for Resume. Missing on older rows. */
+	sourcePaths?: string[]
 }
 
 /** Shape of a paired device as `list_paired_devices` returns it. */

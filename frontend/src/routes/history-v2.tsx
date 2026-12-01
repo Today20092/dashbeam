@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { ScreenShell } from '@/components/layouts/ScreenShell'
 import {
 	type HistoryEntry,
 	HistoryList,
 } from '@/components/sections/HistoryList'
 import { StatusNotice } from '@/components/sections/StatusNotice'
+import { useSenderContext } from '@/components/sender/SenderProvider'
 import { toastManager } from '@/components/ui/toast'
 import { useTranslation } from '@/i18n'
 import { resolveAndroidOpenTarget } from '@/lib/history-open-target'
@@ -37,6 +39,12 @@ const tones = {
 	cancelled: 'muted',
 	interrupted: 'warning',
 } as const
+
+/** Rows recorded before source paths were kept cannot be resumed. */
+const canResume = (record: TransferRecord) =>
+	record.direction === 'send' &&
+	!!record.sourcePaths?.length &&
+	['failed', 'interrupted', 'cancelled'].includes(record.status)
 
 /** Records plus paired-device names, re-read whenever the shell announces a finished transfer. */
 export function useTransferRecords() {
@@ -83,6 +91,23 @@ export function HistoryPage2() {
 	const { t } = useTranslation()
 	const { records, devices, isLoading } = useTransferRecords()
 	const [missing, setMissing] = useState<TransferRecord | null>(null)
+	const navigate = useNavigate()
+	const { resumeSend } = useSenderContext()
+
+	/** A send that stopped is offered again from the paths its row kept. */
+	const resume = useCallback(
+		(record: TransferRecord) =>
+			void resumeSend({
+				id: record.id,
+				paths: record.sourcePaths ?? [],
+				endpointId:
+					record.peerCount > 1 ? null : (record.peer?.endpointId ?? null),
+				deviceName: record.peer?.displayName ?? null,
+				status: 'failed',
+				at: record.startedAt,
+			}).then((offered) => offered && navigate('/')),
+		[resumeSend, navigate]
+	)
 
 	// Same open rules as routes/history.tsx: Android follows the recorded
 	// target; elsewhere the destination is checked before revealing it.
@@ -140,12 +165,17 @@ export function HistoryPage2() {
 				when: at.toLocaleTimeString(undefined, { timeStyle: 'short' }),
 				status: t(`common:history.status.${rec.status}`),
 				tone: tones[rec.status],
-				onClick: rec.direction === 'receive' ? () => void open(rec) : undefined,
+				onClick:
+					rec.direction === 'receive'
+						? () => void open(rec)
+						: canResume(rec)
+							? () => resume(rec)
+							: undefined,
 			}
 			byDay.set(day, [...(byDay.get(day) ?? []), entry])
 		}
 		return [...byDay].map(([day, entries]) => ({ day, entries }))
-	}, [records, devices, open, t])
+	}, [records, devices, open, resume, t])
 
 	return (
 		<ScreenShell title={t('common:history.title')} nav="history">
