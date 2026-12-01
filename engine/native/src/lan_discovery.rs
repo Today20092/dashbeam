@@ -22,12 +22,19 @@ pub struct LanDiscovery {
 }
 
 impl LanDiscovery {
-    /// Registers the mDNS publisher on `endpoint` and pumps sightings into `tx`.
+    /// Registers mDNS on `endpoint` and pumps sightings into `tx`. With
+    /// `advertise` false it only listens: paired peers still resolve on an
+    /// offline LAN without this device announcing itself.
     ///
     /// Failure is not fatal (no multicast, VPN, isolated guest network) — the
     /// app keeps working with pairing codes and relays.
-    pub fn start(endpoint: &Endpoint, tx: mpsc::UnboundedSender<LanEvent>) -> anyhow::Result<Self> {
+    pub fn start(
+        endpoint: &Endpoint,
+        advertise: bool,
+        tx: mpsc::UnboundedSender<LanEvent>,
+    ) -> anyhow::Result<Self> {
         let mdns = MdnsAddressLookup::builder()
+            .advertise(advertise)
             .build(endpoint.id())
             .context("build mDNS address lookup")?;
 
@@ -41,6 +48,7 @@ impl LanDiscovery {
         tracing::debug!(
             target: "dashbeam::_events::nearby::mdns_advertising",
             local = %endpoint.id().fmt_short(),
+            advertise,
         );
 
         let task = tokio::spawn(async move {

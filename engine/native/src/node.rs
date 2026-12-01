@@ -957,13 +957,14 @@ impl NodeService {
         paired_connections.attach_runtime(runtime.clone());
         let connections_supervisor = paired_connections.start();
 
-        let lan_discovery = if should_publish_mdns(access.read().await.discoverability) {
+        let lan_discovery = {
             let endpoint = {
                 let runtime = runtime.lock().await;
                 runtime.endpoint.clone()
             };
             start_lan_discovery(
                 &endpoint,
+                should_publish_mdns(access.read().await.discoverability),
                 nearby.clone(),
                 access.clone(),
                 paired_connections.clone(),
@@ -972,8 +973,6 @@ impl NodeService {
                 &nearby_unavailable,
                 network_ready.clone(),
             )
-        } else {
-            None
         };
 
         Ok(Self {
@@ -1093,22 +1092,19 @@ impl NodeService {
         *self.relay_mode.lock().await = relay_mode;
         *self.discovery_mode.lock().await = discovery_mode;
 
-        if should_publish_mdns(self.access.read().await.discoverability) {
-            let discovery = start_lan_discovery(
-                &endpoint,
-                self.nearby.clone(),
-                self.access.clone(),
-                self.paired_connections.clone(),
-                self.runtime.clone(),
-                self.app_handle.clone(),
-                &self.nearby_unavailable,
-                self.network_ready.clone(),
-            );
-            *self.lan_discovery.lock().await = discovery;
-        } else {
-            // Off is a choice, not a failure: clear any stale reason.
-            *self.nearby_unavailable.write().expect("nearby_unavailable") = None;
-        }
+        // Under `Off` mDNS still runs, listen-only, so paired peers resolve offline.
+        let discovery = start_lan_discovery(
+            &endpoint,
+            should_publish_mdns(self.access.read().await.discoverability),
+            self.nearby.clone(),
+            self.access.clone(),
+            self.paired_connections.clone(),
+            self.runtime.clone(),
+            self.app_handle.clone(),
+            &self.nearby_unavailable,
+            self.network_ready.clone(),
+        );
+        *self.lan_discovery.lock().await = discovery;
 
         Ok(())
     }
@@ -2188,6 +2184,7 @@ impl LanDiscoveryHandle {
 /// keeps working with pairing codes and relays.
 fn start_lan_discovery(
     endpoint: &Endpoint,
+    advertise: bool,
     nearby: Arc<Mutex<NearbyRegistry>>,
     access: Arc<RwLock<AccessState>>,
     paired_connections: Arc<PairedConnectionManager>,
@@ -2197,7 +2194,7 @@ fn start_lan_discovery(
     network_ready: Arc<AtomicBool>,
 ) -> Option<LanDiscoveryHandle> {
     let (tx, rx) = mpsc::unbounded_channel();
-    match LanDiscovery::start(endpoint, tx) {
+    match LanDiscovery::start(endpoint, advertise, tx) {
         Ok(pump) => {
             *unavailable.write().expect("nearby_unavailable") = None;
             let consumer =

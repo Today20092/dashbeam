@@ -28,7 +28,7 @@ pub fn should_answer_identity(setting: Discoverability, peer_is_paired: bool) ->
     }
 }
 
-/// Whether to register the mDNS publisher at all.
+/// Whether mDNS advertises this device. Under `Off` it still runs listen-only.
 pub fn should_publish_mdns(setting: Discoverability) -> bool {
     !matches!(setting, Discoverability::Off)
 }
