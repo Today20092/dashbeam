@@ -250,6 +250,10 @@ pub async fn send_items(
                 payload_bytes: metadata.size,
                 item_count: metadata.item_count,
                 path_type: path_type_from_mime(metadata.mime_type.as_deref()),
+                source_paths: path_bufs
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
                 ..Default::default()
             },
         );
