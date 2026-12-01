@@ -4,9 +4,14 @@ import android.app.Activity
 import android.app.DownloadManager
 import android.content.ContentResolver
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
@@ -141,6 +146,52 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
 
         /** Plenty for a manifest; stops a wrong URL from streaming into memory. */
         private const val MANIFEST_MAX_BYTES = 512 * 1024
+
+        /** Callbacks arrive in bursts on a Wi-Fi/mobile switch; tell iroh once. */
+        private const val NETWORK_CHANGE_DEBOUNCE_MS = 500L
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /**
+     * iroh can't see network changes on Android, so forward them to Rust,
+     * which calls `Endpoint::network_change()`. A second call replaces the first.
+     */
+    @Command
+    fun watch_network(invoke: Invoke) {
+        val channel = invoke.parseArgs(SelectorArgs::class.java).channel
+        val manager = activity.getSystemService(ConnectivityManager::class.java)
+            ?: return invoke.reject("ConnectivityManager unavailable")
+        val notify = Runnable { channel.send(JSObject()) }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private fun changed() {
+                mainHandler.removeCallbacks(notify)
+                mainHandler.postDelayed(notify, NETWORK_CHANGE_DEBOUNCE_MS)
+            }
+
+            override fun onAvailable(network: Network) = changed()
+            override fun onLost(network: Network) = changed()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+                changed()
+        }
+        mainHandler.post {
+            unwatchNetwork()
+            manager.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }
+        invoke.resolve()
+    }
+
+    private fun unwatchNetwork() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            activity.getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(callback)
+        } catch (_: IllegalArgumentException) {
+        }
     }
 
     @Command
@@ -578,6 +629,7 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
         }
 
         scope.cancel()
+        unwatchNetwork()
         super.onDestroy()
     }
 
