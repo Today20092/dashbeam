@@ -6,7 +6,7 @@ import Tauri
 extension NativeUtilsPlugin {
   /// Hands the oldest share saved by the share extension
   /// (src-tauri/ios/ShareExtension) to the frontend, which polls this.
-  /// Resolves `false` when nothing is waiting.
+  /// Resolves `started: false` when nothing is waiting.
   @objc func consume_share_intent(_ invoke: Invoke) {
     let args: SelectorArgs
     do {
@@ -16,9 +16,9 @@ extension NativeUtilsPlugin {
     }
 
     Task { @MainActor in
-      guard let folder = takeSharedBatch() else { return invoke.resolve(false) }
+      guard let folder = takeSharedBatch() else { return invoke.resolve(["started": false]) }
       reportSharedBatch(in: folder, channel: args.channel)
-      invoke.resolve(true)
+      invoke.resolve(["started": true])
     }
   }
 

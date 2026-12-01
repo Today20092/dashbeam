@@ -41,10 +41,9 @@ pub async fn start_share_items(
     // the control endpoint is online, or the relay rejects duplicate endpoint ids.
     let secret_key = get_or_create_secret()?;
     let relay_mode: RelayMode = options.relay_mode.clone().into();
-    let builder = match &options.discovery_mode {
-        DiscoveryModeOption::Custom { .. } => Endpoint::builder(presets::Minimal),
-        DiscoveryModeOption::Default => Endpoint::builder(presets::N0),
-    };
+    // Minimal: the sender never dials out, and its ticket carries its addresses, so
+    // it needs no lookup and publishes only for `Id` tickets (below).
+    let builder = Endpoint::builder(presets::Minimal);
     let custom_infra =
         protocol::uses_custom_infra(&options.discovery_mode, &options.relay_mode);
     let mut builder = protocol::with_system_ca_if_custom(builder, custom_infra)
@@ -131,6 +130,7 @@ pub async fn start_share_items(
             _progress_handle: outcome.progress_handle,
             _store: outcome.store,
             completed_peers: outcome.completed_peers,
+            handlers: outcome.handlers,
         })
     };
 

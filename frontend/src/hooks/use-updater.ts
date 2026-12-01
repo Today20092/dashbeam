@@ -15,6 +15,7 @@ import {
 	IS_MOBILE,
 	IS_WEB,
 	IS_FLATPAK,
+	IS_UPDATER_AVAILABLE,
 } from '../lib/platform'
 import { invoke } from '../lib/platform-api'
 import { openExternalUrl } from '../lib/openExternalUrl'
@@ -57,6 +58,7 @@ export type UpdateInfo = {
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 async function checkForUpdate(): Promise<UpdateInfo> {
+	if (!IS_UPDATER_AVAILABLE) return null
 	// The updater plugin is registered `#[cfg(desktop)]`, so calling it on
 	// mobile always rejects. Sideloaded Android asks GitHub directly instead.
 	if (IS_MOBILE) {

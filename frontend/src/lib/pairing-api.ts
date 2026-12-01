@@ -8,7 +8,14 @@ export interface DeviceInfo {
 	display_name: string
 	device_type: string
 	os: string
+	/** The person's name; empty until set. */
+	profile_name?: string
+	/** Profile photo as a `data:image/…;base64,` URL. */
+	photo?: string | null
 }
+
+export type Relationship = 'mine' | 'contact'
+export type AddedVia = 'in_person' | 'link'
 
 export type PairingStatus =
 	| 'active'
@@ -25,6 +32,22 @@ export interface PairedDevice {
 	pairing_status: PairingStatus
 	online: boolean
 	trusted: boolean
+	/** The peer's person name, refreshed on every connect; empty if unknown. */
+	profile_name?: string
+	photo?: string | null
+	relationship?: Relationship
+	added_via?: AddedVia
+}
+
+/** The name to show for a contact: the person's name, else the device name. */
+export function contactName(
+	device: Pick<PairedDevice, 'display_name' | 'profile_name'>
+): string {
+	return device.profile_name?.trim() || device.display_name
+}
+
+export function isMyDevice(device: Pick<PairedDevice, 'relationship'>): boolean {
+	return device.relationship === 'mine'
 }
 
 export interface DevicePresencePayload {
@@ -101,6 +124,45 @@ export async function setDeviceDisplayName(
 	return invoke<DeviceInfo>('set_device_display_name', {
 		displayName,
 	})
+}
+
+/**
+ * IPC seam: `profileName` / `photo` match `set_profile` in
+ * `src-tauri/src/commands.rs`. An empty name clears it; `photo` null removes it.
+ */
+export async function setProfile(
+	profileName: string,
+	photo: string | null
+): Promise<DeviceInfo | null> {
+	if (!pairingCapable()) return null
+	return invoke<DeviceInfo>('set_profile', { profileName, photo })
+}
+
+/** IPC seam: `endpointId` / `relationship` match `set_paired_relationship`. */
+export async function setPairedRelationship(
+	endpointId: string,
+	relationship: Relationship
+): Promise<PairedDevice | null> {
+	if (!pairingCapable()) return null
+	return invoke<PairedDevice>('set_paired_relationship', {
+		endpointId,
+		relationship,
+	})
+}
+
+/** A one-time invite link, valid for 10 minutes. */
+export async function createInviteLink(): Promise<string> {
+	if (!pairingCapable()) {
+		throw new Error('Device pairing is not available on this platform')
+	}
+	return invoke<string>('create_invite_link')
+}
+
+/** Asks the link's owner to pair; they confirm on their side. */
+export async function acceptInviteLink(link: string): Promise<boolean> {
+	if (!pairingCapable()) return false
+	const result = await invoke<InviteDelivered>('accept_invite_link', { link })
+	return result.delivered
 }
 
 export async function getPairingTicket(): Promise<string | null> {
@@ -353,17 +415,8 @@ export function isTrustedDevice(
 	return device.trusted === true
 }
 
-/**
- * True when `endpointId` already has a paired-device record — routes an invite
- * to the paired dialog rather than the Nearby fingerprint one.
- */
-export function isKnownPairedEndpoint(
-	devices: Pick<PairedDevice, 'endpoint_id'>[],
-	endpointId: string
-): boolean {
-	const id = endpointId.toLowerCase()
-	return devices.some((device) => device.endpoint_id.toLowerCase() === id)
-}
+/** Re-exported: the known-device rule lives in `invite-routing`, which is testable. */
+export { isKnownPairedEndpoint } from './invite-routing'
 
 /** 0 = online+active, 1 = offline+active, 2 = unpaired */
 export function pairedDeviceListRank(

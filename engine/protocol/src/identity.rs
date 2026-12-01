@@ -15,6 +15,15 @@ pub struct DeviceMetaFile {
     /// True once the user has set a custom display name.
     #[serde(default)]
     pub name_is_custom: bool,
+    /// The person's name, shown to contacts. Empty until set.
+    #[serde(default)]
+    pub profile_name: String,
+    /// Small profile photo as a `data:image/…;base64,` URL (see [`validate_photo`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
+    /// When the profile last changed (ms); newest wins between own devices.
+    #[serde(default)]
+    pub profile_updated_at: u64,
 }
 
 impl DeviceMetaFile {
@@ -30,6 +39,9 @@ impl DeviceMetaFile {
             os: detect_os(),
             created_at: unix_now_ms(),
             name_is_custom: false,
+            profile_name: String::new(),
+            photo: None,
+            profile_updated_at: 0,
         }
     }
 
@@ -69,8 +81,27 @@ impl PairingStatus {
     }
 }
 
-/// Paired remote device record (persisted).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// Whether a paired device is one of the user's own or someone else's.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Relationship {
+    #[default]
+    Contact,
+    Mine,
+}
+
+/// How a pairing was made. Records from before this field read as in person.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AddedVia {
+    #[default]
+    InPerson,
+    Link,
+}
+
+/// Paired remote device record (persisted). Every field added after the first
+/// release carries `#[serde(default)]` so older files keep loading.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct PairedDevice {
     pub endpoint_id: String,
     pub display_name: String,
@@ -86,6 +117,53 @@ pub struct PairedDevice {
     pub pairing_status: PairingStatus,
     #[serde(default)]
     pub trusted: bool,
+    /// The peer's person name, refreshed on every connect. Empty if unknown.
+    #[serde(default)]
+    pub profile_name: String,
+    /// The peer's profile photo (`data:` URL), refreshed on every connect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
+    #[serde(default)]
+    pub relationship: Relationship,
+    #[serde(default)]
+    pub added_via: AddedVia,
+}
+
+/// Largest accepted profile photo, in `data:` URL characters. A 256 px JPEG is
+/// about 20–40 KB of base64; this leaves room without bloating control messages.
+pub const MAX_PHOTO_CHARS: usize = 96 * 1024;
+
+/// Checks a profile photo from the UI or a peer: a base64 `data:` URL of a
+/// JPEG, PNG or WebP image, at most [`MAX_PHOTO_CHARS`] long.
+pub fn validate_photo(photo: &str) -> Result<(), String> {
+    if photo.len() > MAX_PHOTO_CHARS {
+        return Err("photo is too large".to_string());
+    }
+    let body = ["data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,"]
+        .iter()
+        .find_map(|prefix| photo.strip_prefix(prefix))
+        .ok_or_else(|| "photo must be a JPEG, PNG or WebP data URL".to_string())?;
+    if body.is_empty()
+        || !body
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    {
+        return Err("photo is not valid base64".to_string());
+    }
+    Ok(())
+}
+
+/// Normalizes a profile name; an empty name clears it.
+pub fn normalize_profile_name(name: &str) -> Result<String, String> {
+    if name.trim().is_empty() {
+        return Ok(String::new());
+    }
+    normalize_display_name(name)
+}
+
+/// The neutral reply when a contact that removed us refuses a send.
+pub fn refusal_message(name: &str) -> String {
+    format!("Not delivered: {name} isn't accepting files from this device.")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -611,5 +689,64 @@ mod folder_name_tests {
     fn caps_length_on_a_character_boundary() {
         let long = "\u{e9}".repeat(200);
         assert_eq!(sanitize_folder_name(&long, "fb").chars().count(), 64);
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_small_image_data_urls() {
+        assert!(validate_photo("data:image/jpeg;base64,/9j/4AAQ+w==").is_ok());
+        assert!(validate_photo("data:image/png;base64,iVBORw0KGgo=").is_ok());
+        assert!(validate_photo("data:image/webp;base64,UklGRg==").is_ok());
+    }
+
+    #[test]
+    fn rejects_other_types_bad_base64_and_oversize() {
+        assert!(validate_photo("data:image/svg+xml;base64,PHN2Zz4=").is_err());
+        assert!(validate_photo("https://example.com/a.jpg").is_err());
+        assert!(validate_photo("data:image/png;base64,").is_err());
+        assert!(validate_photo("data:image/png;base64,<script>").is_err());
+        let huge = format!("data:image/png;base64,{}", "A".repeat(MAX_PHOTO_CHARS));
+        assert!(validate_photo(&huge).is_err());
+    }
+
+    #[test]
+    fn empty_profile_name_clears_it() {
+        assert_eq!(normalize_profile_name("  ").unwrap(), "");
+        assert_eq!(normalize_profile_name(" Sara ").unwrap(), "Sara");
+        assert!(normalize_profile_name(&"x".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn legacy_paired_device_loads_with_defaults() {
+        let device: PairedDevice = serde_json::from_str(
+            r#"{"endpoint_id":"aa","display_name":"Old","device_type":"laptop","paired_at":1,"last_seen_at":2}"#,
+        )
+        .unwrap();
+        assert_eq!(device.relationship, Relationship::Contact);
+        assert_eq!(device.added_via, AddedVia::InPerson);
+        assert_eq!(device.profile_name, "");
+        assert_eq!(device.photo, None);
+    }
+
+    #[test]
+    fn relationship_and_added_via_use_snake_case() {
+        assert_eq!(serde_json::to_string(&Relationship::Mine).unwrap(), "\"mine\"");
+        assert_eq!(serde_json::to_string(&AddedVia::InPerson).unwrap(), "\"in_person\"");
+        assert_eq!(serde_json::to_string(&AddedVia::Link).unwrap(), "\"link\"");
+    }
+
+    #[test]
+    fn legacy_device_meta_loads_without_profile() {
+        let meta: DeviceMetaFile = serde_json::from_str(
+            r#"{"version":2,"endpoint_id":"aa","display_name":"Mac","device_type":"laptop","created_at":1}"#,
+        )
+        .unwrap();
+        assert_eq!(meta.profile_name, "");
+        assert_eq!(meta.photo, None);
+        assert_eq!(meta.profile_updated_at, 0);
     }
 }

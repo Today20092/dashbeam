@@ -13,13 +13,14 @@ mod rate_limit;
 pub mod receive;
 pub mod runtime;
 pub mod secret_store;
+mod served_share;
 pub mod send;
 pub mod staged_stores;
 pub mod storage;
 pub mod types;
 
 pub use protocol::{
-    apply_options, build_discovery_mode, fetch_metadata, get_or_create_secret, verify_discovery,
+    apply_options, build_discovery_mode, fetch_metadata, fetch_metadata_on, get_or_create_secret, verify_discovery,
     AddrInfoOptions, AppHandle, DiscoveryConfigArg, DiscoveryModeOption, EventEmitter, FileMetadata,
     FilePreviewItem, ReceiveOptions, RelayModeOption, SendOptions, VerifyDiscoveryResponse,
 };
@@ -33,6 +34,8 @@ pub use history::{
 pub use staged_stores::StagedStores;
 pub use nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome};
 pub use node::NodeService;
-pub use receive::download;
+pub use export::ConflictPolicy;
+pub use receive::{download, download_with_conflict_choice, fetch_metadata_routed};
 pub use send::{start_share, start_share_items};
+pub use served_share::ServedShareGuard;
 pub use types::{ReceiveResult, SendResult};

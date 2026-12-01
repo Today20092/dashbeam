@@ -68,3 +68,10 @@ codegen-units = 1
 lto = true
 debug = "none"
 strip = true
+
+# Keeps build output small: line numbers for our code, no debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

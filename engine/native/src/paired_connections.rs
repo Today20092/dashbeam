@@ -19,8 +19,9 @@ use tokio::task::JoinHandle;
 use crate::device_identity::{DeviceIdentity, PairedDeviceStore};
 use crate::node::AccessState;
 use crate::pairing_util::{
-    build_control_connect_addr, emit_paired_invite_received,
-    emit_paired_invite_response, set_presence,
+    apply_peer_profile, apply_recognition, build_control_connect_addr,
+    emit_device_unpaired_remote, emit_paired_invite_received, emit_paired_invite_response,
+    profile_message, set_presence,
 };
 use protocol::AppHandle;
 
@@ -420,7 +421,20 @@ impl PairedConnectionManager {
             .await
             .context("write recognition")?;
 
+        // Refresh our profile on the peer every connect. Best-effort: an older
+        // peer can't parse it and just skips the stream.
+        send_profile(&conn, &self.identity).await;
+
         Ok(conn)
+    }
+
+    /// Sends our current profile over every live paired session.
+    pub async fn broadcast_profile(&self) {
+        let sessions: Vec<Connection> = self.sessions.read().await.values().cloned().collect();
+        for conn in sessions {
+            let identity = self.identity.clone();
+            tokio::spawn(async move { send_profile(&conn, &identity).await });
+        }
     }
 
     /// Accept bi streams on an outbound (client) control connection and handle invites.
@@ -458,8 +472,14 @@ impl PairedConnectionManager {
                     file_count,
                     total_size,
                     sender_name,
+                    node_ticket,
                 } => {
-
+                    self.access.write().await.record_node_offer(
+                        conn.remote_id(),
+                        true,
+                        &blob_ticket,
+                        node_ticket.as_deref(),
+                    );
                     emit_paired_invite_received(
                         &self.app_handle,
                         &remote_id,
@@ -486,18 +506,14 @@ impl PairedConnectionManager {
                     );
                 }
                 ControlMessage::Recognition { signature } => {
-                    if verify_challenge(&remote, &keying, &signature) {
-
-                        let now = protocol::identity::unix_now_ms();
-                        let _ = self.paired_store.touch(&remote_id, now);
-                        set_presence(
-                            &self.presence,
-                            &self.app_handle,
-                            &self.paired_store,
-                            &remote_id,
-                            true
-                        );
-                    }
+                    apply_recognition(
+                        &self.presence,
+                        &self.app_handle,
+                        &self.paired_store,
+                        &remote,
+                        &keying,
+                        &signature,
+                    );
                 }
                 ControlMessage::Forget { signature } => {
                     if verify_challenge(&remote, &keying, &signature)
@@ -505,6 +521,21 @@ impl PairedConnectionManager {
                     {
                         return true;
                     }
+                }
+                ControlMessage::Profile {
+                    profile_name,
+                    photo,
+                    updated_at,
+                } => {
+                    apply_peer_profile(
+                        &self.identity,
+                        &self.paired_store,
+                        &self.app_handle,
+                        &remote_id,
+                        &profile_name,
+                        photo.as_deref(),
+                        updated_at,
+                    );
                 }
                 _other => {
 
@@ -564,7 +595,7 @@ impl PairedConnectionManager {
             age_ms = protocol::identity::unix_now_ms().saturating_sub(existing.paired_at),
         );
         if let Ok(id) = EndpointId::from_str(endpoint_id) {
-            self.access.write().await.allowed.remove(&id);
+            self.access.write().await.unpair(&id);
         }
         set_presence(
             &self.presence,
@@ -573,14 +604,7 @@ impl PairedConnectionManager {
             endpoint_id,
             false,
         );
-        let payload = serde_json::json!({
-            "endpoint_id": device.endpoint_id,
-            "display_name": device.display_name,
-            "reason": "remote",
-        });
-        if let Some(handle) = &self.app_handle {
-            let _ = handle.emit_event_with_payload("device-unpaired", &payload.to_string());
-        }
+        emit_device_unpaired_remote(&self.app_handle, &device.endpoint_id, &device.display_name);
         true
     }
 
@@ -609,9 +633,12 @@ impl PairedConnectionManager {
         self.notify_waiters(key).await;
     }
 
+    /// Drops and closes the session: a forgotten peer must not keep a live
+    /// link that still carries paired privileges.
     async fn remove_session(&self, key: &str) {
-        let removed = self.sessions.write().await.remove(key).is_some();
-        if removed {
+        let removed = self.sessions.write().await.remove(key);
+        if let Some(conn) = removed {
+            conn.close(403u32.into(), b"not permitted for unpaired peer");
             set_presence(
                 &self.presence,
                 &self.app_handle,
@@ -664,6 +691,12 @@ fn close_implies_remote_unpair(err: &ConnectionError) -> bool {
         ConnectionError::ApplicationClosed(close)
             if close.reason.as_ref() == b"not permitted for unpaired peer"
     )
+}
+
+async fn send_profile(conn: &Connection, identity: &DeviceIdentity) {
+    if let Ok((mut send, _recv)) = conn.open_bi().await {
+        let _ = write_message(&mut send, &profile_message(identity)).await;
+    }
 }
 
 pub fn invite_wait_timeout() -> Duration {

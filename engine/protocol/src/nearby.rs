@@ -28,7 +28,7 @@ pub fn should_answer_identity(setting: Discoverability, peer_is_paired: bool) ->
     }
 }
 
-/// Whether to register the mDNS publisher at all.
+/// Whether mDNS advertises this device. Under `Off` it still runs listen-only.
 pub fn should_publish_mdns(setting: Discoverability) -> bool {
     !matches!(setting, Discoverability::Off)
 }
@@ -62,6 +62,7 @@ pub fn unpaired_message_allowed(msg: &ControlMessage) -> bool {
             | ControlMessage::Invite { .. }
             | ControlMessage::InviteResponse { .. }
             | ControlMessage::PairRequest { .. }
+            | ControlMessage::LinkPairRequest { .. }
     )
 }
 
@@ -110,6 +111,7 @@ mod tests {
             file_count: 1,
             total_size: 10,
             sender_name: "s".to_string(),
+            node_ticket: None,
         }));
         assert!(unpaired_message_allowed(&ControlMessage::InviteResponse {
             session_id: String::new(),
@@ -140,6 +142,13 @@ mod tests {
             device_type: "laptop".to_string(),
             os: "macos".to_string(),
             signature: "sig".to_string(),
+            profile_name: String::new(),
+            photo: None,
+        }));
+        assert!(!unpaired_message_allowed(&ControlMessage::Profile {
+            profile_name: "n".to_string(),
+            photo: None,
+            updated_at: 0,
         }));
     }
 

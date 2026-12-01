@@ -77,14 +77,18 @@ fn parse_relay_config(json: Option<String>) -> Result<Option<RelayConfigArg>, Js
     }
 }
 
-async fn resolve_relay_mode(json: Option<String>) -> Result<RelayModeOption, JsValue> {
+/// `stage` is the `relay-fell-back` payload: `"send"` or `"receive"`.
+async fn resolve_relay_mode(
+    json: Option<String>,
+    stage: &'static str,
+) -> Result<RelayModeOption, JsValue> {
     let arg = parse_relay_config(json)?;
     let (relay_mode, fell_back) = resolve_relay_mode_with_fallback(arg)
         .await
         .map_err(js_err)?;
     if fell_back {
         if let Some(handle) = app_handle() {
-            let _ = handle.emit_event_with_payload("relay-fell-back", "send");
+            let _ = handle.emit_event_with_payload(protocol::events::RELAY_FELL_BACK, stage);
         }
     }
     Ok(relay_mode)
@@ -190,7 +194,7 @@ pub async fn send_file(
         None => None,
     };
 
-    let relay_mode = resolve_relay_mode(relay_json).await?;
+    let relay_mode = resolve_relay_mode(relay_json, "send").await?;
     let options = SendOptions {
         relay_mode,
         discovery_mode: Default::default(),
@@ -264,7 +268,7 @@ pub async fn send_items(
         None => None,
     };
 
-    let relay_mode = resolve_relay_mode(relay_json).await?;
+    let relay_mode = resolve_relay_mode(relay_json, "send").await?;
     let options = SendOptions {
         relay_mode,
         discovery_mode: Default::default(),
@@ -315,7 +319,8 @@ pub async fn fetch_ticket_metadata(
     ticket: String,
     relay_json: Option<String>,
 ) -> Result<String, JsValue> {
-    let relay_mode = resolve_relay_mode(relay_json).await?;
+    // The metadata fetch is the receiver's first step, so it reports as a receive.
+    let relay_mode = resolve_relay_mode(relay_json, "receive").await?;
     let options = ReceiveOptions {
         output_dir: None,
         relay_mode,
@@ -334,7 +339,7 @@ pub async fn receive_file(
     ticket: String,
     relay_json: Option<String>,
 ) -> Result<WasmReceiveFileResult, JsValue> {
-    let relay_mode = resolve_relay_mode(relay_json).await?;
+    let relay_mode = resolve_relay_mode(relay_json, "receive").await?;
     let options = ReceiveOptions {
         output_dir: None,
         relay_mode,

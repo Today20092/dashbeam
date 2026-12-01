@@ -1,5 +1,6 @@
 pub mod control;
 pub mod discovery;
+pub mod events;
 pub mod identity;
 pub mod nearby;
 pub mod pairing;
@@ -12,14 +13,17 @@ pub mod time_compat;
 pub mod tls_config;
 pub mod types;
 
-pub use control::{ControlMessage, PairingTicket, CONTROL_ALPN, RememberVote, InviteResponse};
+pub use control::{
+    ControlMessage, InviteLink, InviteResponse, PairingTicket, RememberVote, CONTROL_ALPN,
+};
 pub use identity::{
     default_device_type, default_display_name, detect_os, device_type_from_chassis,
     device_type_from_mac_model, is_placeholder_display_name, normalize_display_name,
-    sanitize_folder_name, DeviceMetaFile, PairedDevice, PairedDeviceList, PairingStatus,
+    normalize_profile_name, refusal_message, sanitize_folder_name, validate_photo, AddedVia,
+    DeviceMetaFile, PairedDevice, PairedDeviceList, PairingStatus, Relationship, MAX_PHOTO_CHARS,
 };
 pub use pairing::{
-    pairing_host_is_persistent, PAIRING_VOTE_TIMEOUT_SECS, PAIRED_INVITE_WAIT_SECS,
+    pairing_host_is_persistent, INVITE_LINK_TTL_SECS, PAIRING_VOTE_TIMEOUT_SECS, PAIRED_INVITE_WAIT_SECS,
     PAIRED_RECONNECT_MAX_SECS, PAIRED_RECONNECT_MIN_SECS, PRESENCE_CONNECT_TIMEOUT_SECS,
     RECENT_PAIRING_GRACE_MS, SETTLING_PAIRING_RETRY_SECS,
 };
@@ -29,7 +33,7 @@ pub use nearby::{
     should_run_background_presence, unpaired_message_allowed, Discoverability,
 };
 pub use progress::duration_ms;
-pub use receive::{download_to_store, fetch_metadata, DownloadToStoreResult};
+pub use receive::{download_to_store, fetch_metadata, fetch_metadata_on, DownloadToStoreResult};
 pub use relay::{
     build_relay_mode, get_relay_status, relay_fallback_policy, resolve_relay_mode_with_fallback,
     verify_relays, RelayConfigArg, RelayFallbackPolicy, RelayStatusResponse, VerifyRelaysResponse,
@@ -42,7 +46,7 @@ pub use discovery::{
 pub use discovery::verify_discovery;
 pub use tls_config::{uses_custom_infra, with_system_ca_if_custom};
 pub use control::{read_message, write_message};
-pub use send::{run_share_on_endpoint, run_share_session, MetadataProtocol, ShareSessionOutcome, METADATA_ALPN};
+pub use send::{run_share_session, MetadataProtocol, ShareHandlers, ShareSessionOutcome, METADATA_ALPN};
 pub use types::*;
 
 #[cfg(target_arch = "wasm32")]

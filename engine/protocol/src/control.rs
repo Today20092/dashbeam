@@ -16,6 +16,11 @@ pub enum ControlMessage {
         #[serde(default)]
         os: String,
         signature: String,
+        /// Person name and photo; absent from older peers.
+        #[serde(default)]
+        profile_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        photo: Option<String>,
     },
     RememberVote {
         session_id: String,
@@ -26,6 +31,10 @@ pub enum ControlMessage {
         file_count: u32,
         total_size: u64,
         sender_name: String,
+        /// The same share on the sender's control endpoint, for receivers that
+        /// can pull over the warm control connection. Older peers ignore it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_ticket: Option<String>,
     },
     InviteResponse {
         session_id: String,
@@ -59,6 +68,29 @@ pub enum ControlMessage {
         #[serde(default)]
         os: String,
     },
+    /// The sender's current profile, sent by a paired peer on every connect
+    /// and when it changes. Older peers fail to parse it and skip the stream.
+    Profile {
+        profile_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        photo: Option<String>,
+        /// When the sender's profile last changed (ms). Own devices keep the newest.
+        #[serde(default)]
+        updated_at: u64,
+    },
+    /// Redeems a one-time invite link. `token` is the credential; the host's
+    /// user still confirms before anything is stored.
+    LinkPairRequest {
+        token: String,
+        sender_name: String,
+        device_type: String,
+        #[serde(default)]
+        os: String,
+        #[serde(default)]
+        profile_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        photo: Option<String>,
+    },
 }
 
 impl ControlMessage {
@@ -75,6 +107,8 @@ impl ControlMessage {
             Self::WhoAreYou => "who-are-you",
             Self::Identity { .. } => "identity",
             Self::PairRequest { .. } => "pair-request",
+            Self::Profile { .. } => "profile",
+            Self::LinkPairRequest { .. } => "link-pair-request",
         }
     }
 }
@@ -171,6 +205,52 @@ impl PairingTicket {
             });
         }
         anyhow::bail!("invalid pairing ticket")
+    }
+}
+
+/// A one-time invite link: the host's endpoint, an optional relay hint, the
+/// single-use token and how the host describes itself for the confirm screen
+/// (self-reported, cosmetic only). Encoded as `dashbeam://invite/<base64url JSON>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteLink {
+    pub endpoint_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_url: Option<String>,
+    pub token: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub device_type: String,
+    #[serde(default)]
+    pub os: String,
+    #[serde(default)]
+    pub profile_name: String,
+}
+
+impl InviteLink {
+    pub const PREFIX: &'static str = "dashbeam://invite/";
+
+    pub fn encode(&self) -> anyhow::Result<String> {
+        let json = serde_json::to_vec(self)?;
+        Ok(format!(
+            "{}{}",
+            Self::PREFIX,
+            data_encoding::BASE64URL_NOPAD.encode(&json)
+        ))
+    }
+
+    pub fn decode(s: &str) -> anyhow::Result<Self> {
+        let body = s
+            .trim()
+            .strip_prefix(Self::PREFIX)
+            .ok_or_else(|| anyhow::anyhow!("not a DashBeam invite link"))?;
+        let json = data_encoding::BASE64URL_NOPAD
+            .decode(body.trim_end_matches('=').as_bytes())
+            .map_err(|_| anyhow::anyhow!("invalid invite link"))?;
+        let link: Self = serde_json::from_slice(&json)?;
+        anyhow::ensure!(is_endpoint_id_hex(&link.endpoint_id), "invalid invite link");
+        anyhow::ensure!(!link.token.is_empty(), "invalid invite link");
+        Ok(link)
     }
 }
 
@@ -279,6 +359,8 @@ mod nearby_message_tests {
                 device_type: String::new(),
                 os: String::new(),
                 signature: String::new(),
+                profile_name: String::new(),
+                photo: None,
             },
             ControlMessage::RememberVote {
                 session_id: String::new(),
@@ -289,6 +371,7 @@ mod nearby_message_tests {
                 file_count: 0,
                 total_size: 0,
                 sender_name: String::new(),
+                node_ticket: None,
             },
             ControlMessage::InviteResponse {
                 session_id: String::new(),
@@ -311,6 +394,19 @@ mod nearby_message_tests {
                 sender_name: String::new(),
                 device_type: String::new(),
                 os: String::new(),
+            },
+            ControlMessage::Profile {
+                profile_name: String::new(),
+                photo: None,
+                updated_at: 0,
+            },
+            ControlMessage::LinkPairRequest {
+                token: String::new(),
+                sender_name: String::new(),
+                device_type: String::new(),
+                os: String::new(),
+                profile_name: String::new(),
+                photo: None,
             },
         ];
 
@@ -335,6 +431,57 @@ mod nearby_message_tests {
         match serde_json::from_value::<ControlMessage>(json).unwrap() {
             ControlMessage::Identity { os, .. } => assert_eq!(os, ""),
             other => panic!("expected Identity, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn invite_link_round_trips() {
+        let link = super::InviteLink {
+            endpoint_id: "ab".repeat(32),
+            relay_url: Some("https://relay.example/".to_string()),
+            token: "t0k3n".to_string(),
+            display_name: "Sara's Phone".to_string(),
+            device_type: "phone".to_string(),
+            os: "ios".to_string(),
+            profile_name: "Sara".to_string(),
+        };
+        let encoded = link.encode().unwrap();
+        assert!(encoded.starts_with(super::InviteLink::PREFIX));
+        assert_eq!(super::InviteLink::decode(&format!("  {encoded}
+")).unwrap(), link);
+    }
+
+    #[test]
+    fn invite_link_rejects_garbage() {
+        assert!(super::InviteLink::decode("ab".repeat(32).as_str()).is_err());
+        assert!(super::InviteLink::decode("dashbeam://invite/!!!").is_err());
+        let no_token = super::InviteLink {
+            endpoint_id: "ab".repeat(32),
+            relay_url: None,
+            token: String::new(),
+            display_name: String::new(),
+            device_type: String::new(),
+            os: String::new(),
+            profile_name: String::new(),
+        };
+        assert!(super::InviteLink::decode(&no_token.encode().unwrap()).is_err());
+    }
+
+    #[test]
+    fn pairing_info_without_profile_still_parses() {
+        let json = serde_json::json!({
+            "type": "pairing-info",
+            "endpoint_id": "cc".repeat(32),
+            "display_name": "n",
+            "device_type": "phone",
+            "signature": "00",
+        });
+        match serde_json::from_value::<ControlMessage>(json).unwrap() {
+            ControlMessage::PairingInfo { profile_name, photo, .. } => {
+                assert_eq!(profile_name, "");
+                assert_eq!(photo, None);
+            }
+            other => panic!("expected PairingInfo, got {other:?}"),
         }
     }
 }

@@ -13,6 +13,8 @@
          uses to filter out devices without Wi-Fi. PresenceService already
          tolerates a missing WifiManager, so mark it optional. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <!-- ConnectivityManager callbacks that tell iroh the network changed. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application>
         <!-- connectedDevice, not dataSync: Android 15 caps dataSync foreground

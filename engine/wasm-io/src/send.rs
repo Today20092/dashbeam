@@ -27,7 +27,8 @@ pub async fn start_share_bytes(
 
     let custom_infra = uses_custom_infra(&options.discovery_mode, &options.relay_mode);
     let builder = with_system_ca_if_custom(
-        Endpoint::builder(presets::N0)
+        // Minimal: relay tickets carry the address, so nothing to publish or resolve.
+        Endpoint::builder(presets::Minimal)
             .alpns(vec![iroh_blobs::ALPN.to_vec(), METADATA_ALPN.to_vec()])
             .secret_key(secret_key)
             .relay_mode(relay_mode.clone()),
@@ -92,7 +93,8 @@ pub async fn start_share_items_bytes(
 
     let custom_infra = uses_custom_infra(&options.discovery_mode, &options.relay_mode);
     let builder = with_system_ca_if_custom(
-        Endpoint::builder(presets::N0)
+        // Minimal: relay tickets carry the address, so nothing to publish or resolve.
+        Endpoint::builder(presets::Minimal)
             .alpns(vec![iroh_blobs::ALPN.to_vec(), METADATA_ALPN.to_vec()])
             .secret_key(secret_key)
             .relay_mode(relay_mode.clone()),

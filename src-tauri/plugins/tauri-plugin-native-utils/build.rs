@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "stop_presence_service",
     "write_text_to_uri",
     "fetch_update_manifest",
+    "set_share_targets",
 ];
 
 fn main() {

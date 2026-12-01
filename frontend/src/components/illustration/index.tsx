@@ -59,6 +59,8 @@ const ICON_MAP: Record<string, FileIconComponent> = {
 
 	// Image files
 	jpg: ImageIcon,
+	heic: ImageIcon,
+	heif: ImageIcon,
 	jpeg: ImageIcon,
 	png: ImageIcon,
 	gif: ImageIcon,

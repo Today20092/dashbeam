@@ -97,3 +97,10 @@ windows = { version = "0.58", features = [
 core-foundation = "0.10"
 core-graphics = "0.24"
 objc = "0.2"
+
+# Keeps build output small: line numbers for our code, no debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

@@ -8,6 +8,7 @@ import {
 	getDiscoverability,
 	requestNearbyPair,
 } from '@/lib/pairing-api'
+import { parseInviteResponsePayload } from '@/lib/invite-routing'
 import { IS_NEARBY_CAPABLE } from '@/lib/platform'
 import { listen } from '@/lib/platform-api'
 import {
@@ -69,16 +70,8 @@ export function NearbyDevices() {
 			}
 		})
 		void listen('paired-invite-response', (event: { payload: unknown }) => {
-			let payload: {
-				endpoint_id?: string
-				response?: string
-				display_name?: string | null
-			}
-			try {
-				payload = JSON.parse(String(event.payload)) as typeof payload
-			} catch {
-				return
-			}
+			const payload = parseInviteResponsePayload(event.payload)
+			if (!payload) return
 			const endpointId = payload.endpoint_id
 			if (!endpointId) return
 			setPairState((prev) => {

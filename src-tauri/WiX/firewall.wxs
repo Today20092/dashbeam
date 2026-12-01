@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Windows Firewall rule for the MSI (per-machine, so always elevated).
+
+  Allows inbound UDP and TCP to the app on Private networks only, so nearby
+  peers connect directly instead of via relay. The Firewall extension removes
+  the rule on uninstall. Tauri passes WixFirewallExtension to candle/light
+  because of the xmlns:fire namespace below.
+
+  Name is [ProductName], i.e. productName in tauri.conf.json (the NSIS hook
+  uses the same value), so a rename only touches that one setting.
+  [#Path] is the main binary's File Id in Tauri's main.wxs template.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:fire="http://schemas.microsoft.com/wix/FirewallExtension">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="FirewallRule"
+                 Guid="8E2D4B71-5A93-4C0E-9F16-2B7D3A8C5E40">
+        <RegistryValue Root="HKLM"
+                       Key="Software\n0des\DashBeam"
+                       Name="FirewallRule"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes"/>
+        <fire:FirewallException Id="FirewallRuleUdp"
+                                Name="[ProductName]"
+                                Program="[#Path]"
+                                Protocol="udp"
+                                Profile="private"
+                                Scope="any"
+                                IgnoreFailure="yes"/>
+        <fire:FirewallException Id="FirewallRuleTcp"
+                                Name="[ProductName]"
+                                Program="[#Path]"
+                                Protocol="tcp"
+                                Profile="private"
+                                Scope="any"
+                                IgnoreFailure="yes"/>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

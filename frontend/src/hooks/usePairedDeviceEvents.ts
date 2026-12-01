@@ -22,6 +22,7 @@ export function usePairedDeviceEvents(options: {
 		let unlistenPresence: (() => void) | undefined
 		let unlistenUnpaired: (() => void) | undefined
 		let unlistenIdentityRotated: (() => void) | undefined
+		const unlistenRefetch: (() => void)[] = []
 
 		const setup = async () => {
 			const presenceUnlisten = await listen(
@@ -74,6 +75,13 @@ export function usePairedDeviceEvents(options: {
 			} else {
 				unlistenIdentityRotated = identityRotatedUnlisten
 			}
+
+			// A peer's profile changed, or our own synced from another device.
+			for (const name of ['paired-devices-changed', 'profile-updated']) {
+				const stop = await listen(name, () => onRefresh())
+				if (disposed) stop()
+				else unlistenRefetch.push(stop)
+			}
 		}
 
 		void setup()
@@ -83,6 +91,7 @@ export function usePairedDeviceEvents(options: {
 			unlistenPresence?.()
 			unlistenUnpaired?.()
 			unlistenIdentityRotated?.()
+			for (const stop of unlistenRefetch) stop()
 		}
 	}, [onPresence, onUnpaired, onRefresh])
 }

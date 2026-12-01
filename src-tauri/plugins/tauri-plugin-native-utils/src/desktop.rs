@@ -32,8 +32,8 @@ impl<R: Runtime> NativeUtils<R> {
 }
 
 impl<R: Runtime> NativeUtils<R> {
-    pub fn consume_share_intent(&self, _: Channel) -> crate::Result<bool> {
-        Ok(false)
+    pub fn consume_share_intent(&self, _: Channel) -> crate::Result<ShareIntentResponse> {
+        Ok(ShareIntentResponse::default())
     }
 }
 
@@ -99,5 +99,11 @@ impl<R: Runtime> NativeUtils<R> {
 impl<R: Runtime> NativeUtils<R> {
     pub fn fetch_update_manifest(&self) -> crate::Result<String> {
         Err(crate::Error::UnsupportedPlafrormError)
+    }
+}
+
+impl<R: Runtime> NativeUtils<R> {
+    pub fn set_share_targets(&self, _: SetShareTargetsArgs) -> crate::Result<()> {
+        Ok(())
     }
 }

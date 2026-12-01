@@ -1,3 +1,4 @@
+use protocol::events::{self, TransferCompletion};
 use protocol::{
     download_to_store, get_or_create_secret, AppHandle, DiscoveryModeOption, ReceiveOptions,
 };
@@ -10,7 +11,7 @@ use iroh_blobs::api::blobs::ExportMode;
 use iroh_blobs::ticket::BlobTicket;
 use std::str::FromStr;
 use tokio::select;
-use crate::export::export_to_directory;
+use crate::export::{export_to_directory, find_conflicts, ConflictPolicy};
 use crate::storage;
 use crate::types::ReceiveResult;
 
@@ -22,11 +23,51 @@ fn emit_event_with_payload(app_handle: &AppHandle, event_name: &str, payload: &s
     }
 }
 
+/// How long a receive waits for the keep-both / replace answer before it keeps both.
+const CONFLICT_CHOICE_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Receive and keep both copies of any file whose name is taken.
 pub async fn download(
     ticket_str: String,
     options: ReceiveOptions,
     app_handle: AppHandle,
     cancel_rx: tokio::sync::oneshot::Receiver<()>,
+) -> anyhow::Result<ReceiveResult> {
+    download_with_conflict_choice(ticket_str, options, app_handle, cancel_rx, None, None).await
+}
+
+/// [`protocol::fetch_metadata`], over `node_route` first when given (see
+/// [`download_with_conflict_choice`]), falling back to `ticket` on a fresh endpoint.
+pub async fn fetch_metadata_routed(
+    ticket: String,
+    options: ReceiveOptions,
+    node_route: Option<(Endpoint, String)>,
+) -> anyhow::Result<protocol::FileMetadata> {
+    if let Some((endpoint, node_ticket)) = node_route {
+        let addr = BlobTicket::from_str(&node_ticket)?.addr().clone();
+        match protocol::fetch_metadata_on(&endpoint, addr).await {
+            Ok(metadata) => return Ok(metadata),
+            Err(e) => tracing::warn!("control-endpoint route failed, using the share ticket: {e:#}"),
+        }
+    }
+    protocol::fetch_metadata(ticket, options).await
+}
+
+/// Like [`download`], but when names are taken at the destination it emits
+/// `receive-conflicts-pending` and waits on `conflict_choice` before writing.
+/// No answer (dropped sender or timeout) keeps both.
+///
+/// `node_route` (from `NodeService::transfer_route`) is tried first, over the
+/// node's warm control connection; that endpoint is left open. If it fails,
+/// `ticket_str` is received on a fresh endpoint, resuming whatever the route
+/// already fetched (the store is keyed by hash).
+pub async fn download_with_conflict_choice(
+    ticket_str: String,
+    options: ReceiveOptions,
+    app_handle: AppHandle,
+    cancel_rx: tokio::sync::oneshot::Receiver<()>,
+    mut conflict_choice: Option<tokio::sync::oneshot::Receiver<ConflictPolicy>>,
+    node_route: Option<(Endpoint, String)>,
 ) -> anyhow::Result<ReceiveResult> {
     let ticket = BlobTicket::from_str(&ticket_str)?;
     let addr = ticket.addr().clone();
@@ -65,7 +106,13 @@ pub async fn download(
         builder = builder.bind_addr(addr)?;
     }
 
-    let endpoint = builder.bind().await?;
+    // Bound only when needed: not at all if the node route succeeds.
+    let fresh = tokio::sync::OnceCell::<Endpoint>::new();
+    let close_endpoint = || async {
+        if let Some(endpoint) = fresh.get() {
+            endpoint.close().await;
+        }
+    };
     let output_dir = options
         .output_dir
         .clone()
@@ -88,20 +135,54 @@ pub async fn download(
     let keep_for_resume = || !moved_out.load(std::sync::atomic::Ordering::Relaxed);
 
     let transfer = async {
-        let downloaded =
-            download_to_store(ticket, addr, &endpoint, db.as_ref(), &app_handle).await?;
+        let mut routed = None;
+        if let Some((node_endpoint, node_ticket)) = &node_route {
+            let node_ticket = BlobTicket::from_str(node_ticket)?;
+            let node_addr = node_ticket.addr().clone();
+            match download_to_store(node_ticket, node_addr, node_endpoint, db.as_ref(), &app_handle)
+                .await
+            {
+                Ok(downloaded) => routed = Some(downloaded),
+                Err(e) => tracing::warn!("control-endpoint route failed, using the share ticket: {e:#}"),
+            }
+        }
+        let downloaded = match routed {
+            Some(downloaded) => downloaded,
+            None => {
+                let endpoint = fresh.get_or_try_init(|| builder.bind()).await?;
+                download_to_store(ticket, addr, endpoint, db.as_ref(), &app_handle).await?
+            }
+        };
+
+        let policy = match conflict_choice.take() {
+            Some(choice) => {
+                let taken = find_conflicts(&downloaded.collection, &output_dir)?;
+                if taken.is_empty() {
+                    ConflictPolicy::KeepBoth
+                } else {
+                    let payload = serde_json::to_string(&taken).unwrap_or_else(|_| "[]".into());
+                    emit_event_with_payload(&app_handle, events::RECEIVE_CONFLICTS_PENDING, &payload);
+                    match tokio::time::timeout(CONFLICT_CHOICE_WAIT, choice).await {
+                        Ok(Ok(policy)) => policy,
+                        _ => ConflictPolicy::KeepBoth,
+                    }
+                }
+            }
+            None => ConflictPolicy::KeepBoth,
+        };
 
         let export_start = std::time::Instant::now();
         if export_mode == ExportMode::TryReference {
             moved_out.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        let conflicts = export_to_directory(&db, downloaded.collection, &output_dir, export_mode).await?;
+        let conflicts =
+            export_to_directory(&db, downloaded.collection, &output_dir, export_mode, policy).await?;
         let export_duration_ms =
             protocol::duration_ms(export_start.elapsed().as_secs_f64());
 
         if !conflicts.is_empty() {
             let payload = serde_json::to_string(&conflicts).unwrap_or_else(|_| "[]".to_string());
-            emit_event_with_payload(&app_handle, "receive-conflicts", &payload);
+            emit_event_with_payload(&app_handle, events::RECEIVE_CONFLICTS, &payload);
         }
 
         // Writing the files out to disk is a separate cost from the transfer;
@@ -109,13 +190,20 @@ pub async fn download(
         // `outputDir` is where the bytes actually landed. The UI cannot re-derive
         // it once an auto-accepted transfer files itself under a per-device
         // subfolder, so "Open" would otherwise reveal the wrong directory.
-        let completion = serde_json::json!({
-            "durationMs": downloaded.download_duration_ms,
-            "exportMs": export_duration_ms,
-            "bytes": downloaded.payload_size,
-            "outputDir": output_dir.to_string_lossy(),
-        });
-        emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
+        // Emitted only here, after export, so a failed export never reads as completed.
+        let completion = TransferCompletion {
+            duration_ms: Some(downloaded.download_duration_ms),
+            export_ms: Some(export_duration_ms),
+            bytes: Some(downloaded.payload_size),
+            output_dir: Some(output_dir.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        match serde_json::to_string(&completion) {
+            Ok(payload) => {
+                emit_event_with_payload(&app_handle, events::RECEIVE_COMPLETED, &payload)
+            }
+            Err(e) => tracing::warn!("Failed to serialize receive-completed payload: {e}"),
+        }
 
         anyhow::Ok((
             downloaded.total_files,
@@ -133,12 +221,12 @@ pub async fn download(
                 cleanup_guard.disarm();
             }
             db2.shutdown().await?;
-            endpoint.close().await;
+            close_endpoint().await;
             anyhow::bail!("cancelled");
         }
     } {
         Ok(values) => {
-            endpoint.close().await;
+            close_endpoint().await;
             // Release the store's files before the guard deletes the directory;
             // Windows cannot remove files that are still open.
             if let Err(e) = db2.shutdown().await {
@@ -148,7 +236,7 @@ pub async fn download(
         }
         Err(e) => {
             tracing::error!("Download operation failed: {e}");
-            endpoint.close().await;
+            close_endpoint().await;
             if keep_for_resume() {
                 cleanup_guard.disarm();
             }
@@ -180,6 +268,7 @@ mod tests {
         AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions,
     };
     use std::io::Write;
+    use std::sync::Arc;
     use tempfile::NamedTempFile;
 
     #[tokio::test]
@@ -225,5 +314,82 @@ mod tests {
         assert_eq!(fetched.size, expected_metadata.size);
         assert_eq!(fetched.thumbnail, expected_metadata.thumbnail);
         assert_eq!(fetched.mime_type, expected_metadata.mime_type);
+    }
+
+    /// Records event names so a test can count them per emitter.
+    #[derive(Default)]
+    struct Recorder(std::sync::Mutex<Vec<String>>);
+
+    impl Recorder {
+        fn count(&self, name: &str) -> usize {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|n| n.as_str() == name)
+                .count()
+        }
+    }
+
+    impl protocol::EventEmitter for Recorder {
+        fn emit_event(&self, event_name: &str) -> Result<(), String> {
+            self.0.lock().unwrap().push(event_name.to_string());
+            Ok(())
+        }
+
+        fn emit_event_with_payload(&self, event_name: &str, _payload: &str) -> Result<(), String> {
+            self.emit_event(event_name)
+        }
+    }
+
+    /// Data already in the store must not produce receive-completed from the
+    /// protocol layer: `download` emits it once, after export.
+    #[tokio::test]
+    async fn download_to_store_with_local_data_defers_completion() {
+        let mut temp_file = NamedTempFile::new().unwrap();
+        write!(temp_file, "already local").unwrap();
+        let send_opts = SendOptions {
+            relay_mode: RelayModeOption::Default,
+            ticket_type: AddrInfoOptions::RelayAndAddresses,
+            ..Default::default()
+        };
+        let share = start_share(temp_file.path().to_path_buf(), send_opts, None, None)
+            .await
+            .expect("Failed to start share");
+        let ticket = BlobTicket::from_str(&share.ticket).unwrap();
+        let addr = ticket.addr().clone();
+        let endpoint = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayModeOption::Default.into())
+            .bind()
+            .await
+            .unwrap();
+        let output_dir = tempfile::tempdir().unwrap();
+        let recv =
+            storage::create_recv_store(&ticket.hash().to_hex().to_string(), output_dir.path())
+                .await
+                .unwrap();
+        let db = recv.store;
+
+        // First pass pulls the payload from the sender into the store.
+        let first: AppHandle = Some(Arc::new(Recorder::default()));
+        download_to_store(ticket.clone(), addr.clone(), &endpoint, db.as_ref(), &first)
+            .await
+            .expect("first download should succeed");
+
+        // Second pass finds the data local and takes the already-complete branch.
+        let recorder = Arc::new(Recorder::default());
+        let app: AppHandle = Some(recorder.clone());
+        download_to_store(ticket, addr, &endpoint, db.as_ref(), &app)
+            .await
+            .expect("local download should succeed");
+
+        assert_eq!(recorder.count("receive-started"), 1);
+        assert_eq!(
+            recorder.count("receive-completed"),
+            0,
+            "download_to_store must not emit receive-completed before export"
+        );
+        endpoint.close().await;
+        let _ = db.shutdown().await;
     }
 }

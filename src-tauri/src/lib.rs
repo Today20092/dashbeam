@@ -16,7 +16,10 @@ mod history;
 mod logging;
 mod platform;
 #[cfg(target_os = "android")]
+mod network_watch;
+#[cfg(target_os = "android")]
 mod presence_service;
+mod session;
 mod state;
 #[cfg(desktop)]
 mod tray;
@@ -102,13 +105,12 @@ fn init_transfer_history(app: &tauri::App) {
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_store::Builder::new().build());
 
-    // Skip in-app updater under Flatpak (`flatpak update` handles it).
-    #[cfg(desktop)]
-    let builder = if std::env::var_os("FLATPAK_ID").is_none() {
-        builder.plugin(tauri_plugin_updater::Builder::new().build())
-    } else {
-        builder
-    };
+    // shortcut: the updater plugin is not registered, so fork builds never fetch
+    // or install upstream releases (issue #13). Re-register it (skipping Flatpak,
+    // where `flatpak update` handles it) together with `plugins.updater` in
+    // tauri.conf.json, `updater:default` in capabilities and
+    // `IS_UPDATER_AVAILABLE` in the frontend once the release pipeline publishes
+    // this fork's own signed `latest.json`.
 
     #[cfg(desktop)]
     let builder = if std::env::var("ALT_SENDME_ALLOW_MULTI_INSTANCE").unwrap_or_default() == "1" {
@@ -152,11 +154,11 @@ pub fn run() {
         .plugin(tauri_plugin_native_utils::init())
         .manage(Arc::new(tokio::sync::Mutex::new(app_state_initial())))
         .invoke_handler(tauri::generate_handler![
-            start_sharing,
             send_items,
             stop_sharing,
             receive_file,
             cancel_receive,
+            resolve_receive_conflicts,
             list_transfer_history,
             delete_transfer_record,
             transfer_open_target,
@@ -166,7 +168,6 @@ pub fn run() {
             get_sharing_status,
             check_path_type,
             get_paths_mime_types,
-            get_transport_status,
             get_file_size,
             #[cfg(desktop)]
             focus_main_window,
@@ -236,6 +237,14 @@ pub fn run() {
             request_nearby_pair,
             #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
             respond_nearby_invite,
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            set_profile,
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            set_paired_relationship,
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            create_invite_link,
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            accept_invite_link,
         ])
         .setup(|app| {
             init_logging(app.handle());
@@ -336,6 +345,7 @@ pub fn run() {
                         });
                     });
                 }
+                network_watch::start(app.handle());
             }
             #[cfg(desktop)]
             {
