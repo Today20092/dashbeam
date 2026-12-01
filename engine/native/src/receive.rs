@@ -40,7 +40,7 @@ pub async fn download(
 /// `receive-conflicts-pending` and waits on `conflict_choice` before writing.
 /// No answer (dropped sender or timeout) keeps both.
 ///
-/// `node_endpoint` (from `NodeService::transfer_endpoint`) downloads over the
+/// `node_endpoint` (from `NodeService::transfer_route`) downloads over the
 /// node's warm control connection to a paired sender; it is left open.
 pub async fn download_with_conflict_choice(
     ticket_str: String,

@@ -47,16 +47,74 @@ pub(crate) struct AccessState {
     pub(crate) invite_links: HashMap<String, std::time::Instant>,
     /// Redeemed link requests waiting for this user's confirm, by endpoint id.
     pub(crate) link_requests: HashMap<String, PendingNearbyInvite>,
-    /// Unpaired peers whose invite carried their control-endpoint ticket.
-    /// They dialed us, so they know our id: receiving from them over the
-    /// control endpoint reveals nothing. In memory only; the unpaired rate
-    /// limit bounds it.
-    pub(crate) invite_senders: HashSet<EndpointId>,
+    /// Invites received whose sender also offered the share on its control
+    /// endpoint, keyed by the invite's own ticket. The UI keeps that ticket,
+    /// so a missing entry (expired, restarted) just means a fresh endpoint.
+    pub(crate) node_offers: HashMap<String, NodeOffer>,
     /// Same as `NodeService::served_share`, so every unpair path revokes too.
     pub(crate) served_share: ServedShare,
 }
 
+/// See [`AccessState::node_offers`].
+#[derive(Debug, Clone)]
+pub(crate) struct NodeOffer {
+    sender: EndpointId,
+    /// A paired sender that has unpaired us since would refuse us.
+    sender_was_paired: bool,
+    expires_at: std::time::Instant,
+}
+
+/// Bounds `node_offers` against a flood of invites.
+const MAX_NODE_OFFERS: usize = 64;
+
 impl AccessState {
+    /// Remembers that `sender` (the connection's verified id) offered the
+    /// share of `blob_ticket` on its control endpoint. Only its own endpoint
+    /// and the same share count, so a peer can't make us dial a third party.
+    pub(crate) fn record_node_offer(
+        &mut self,
+        sender: EndpointId,
+        sender_is_paired: bool,
+        blob_ticket: &str,
+        node_ticket: Option<&str>,
+    ) {
+        use iroh_blobs::ticket::BlobTicket;
+        let (Ok(share), Some(Ok(node))) = (
+            BlobTicket::from_str(blob_ticket),
+            node_ticket.map(BlobTicket::from_str),
+        ) else {
+            return;
+        };
+        if node.addr().id != sender || node.hash() != share.hash() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        self.node_offers.retain(|_, offer| offer.expires_at > now);
+        match self.node_offers.get(blob_ticket) {
+            // The first sender keeps a ticket someone else replays.
+            Some(offer) if offer.sender != sender => return,
+            None if self.node_offers.len() >= MAX_NODE_OFFERS => return,
+            _ => {}
+        }
+        self.node_offers.insert(
+            blob_ticket.to_string(),
+            NodeOffer {
+                sender,
+                sender_was_paired: sender_is_paired,
+                expires_at: now + PENDING_INVITE_TTL,
+            },
+        );
+    }
+
+    /// Who offered `blob_ticket` on its control endpoint, if still usable.
+    fn node_offer(&self, blob_ticket: &str) -> Option<EndpointId> {
+        let offer = self
+            .node_offers
+            .get(blob_ticket)
+            .filter(|offer| offer.expires_at > std::time::Instant::now())?;
+        (!offer.sender_was_paired || self.allowed.contains(&offer.sender)).then_some(offer.sender)
+    }
+
     /// Stops trusting `peer`: off the allowlist, and off the served share,
     /// which closes any download it has open from the control endpoint.
     pub(crate) fn unpair(&mut self, peer: &EndpointId) {
@@ -622,11 +680,12 @@ impl ControlProtocol {
                 sender_name,
                 node_ticket,
             } => {
-                let (blob_ticket, from_node) =
-                    crate::pairing_util::invite_ticket(remote, blob_ticket, node_ticket);
-                if from_node && !peer_is_paired {
-                    self.ctx.access.write().await.invite_senders.insert(*remote);
-                }
+                self.ctx.access.write().await.record_node_offer(
+                    *remote,
+                    peer_is_paired,
+                    &blob_ticket,
+                    node_ticket.as_deref(),
+                );
                 crate::pairing_util::emit_paired_invite_received(
                     &self.ctx.app_handle,
                     &remote.to_string(),
@@ -1017,7 +1076,7 @@ impl NodeService {
             discoverability,
             invite_links: HashMap::new(),
             link_requests: HashMap::new(),
-            invite_senders: HashSet::new(),
+            node_offers: HashMap::new(),
             served_share: served_share.clone(),
         }));
         let pairing_host_open = Arc::new(AtomicBool::new(false));
@@ -1238,18 +1297,28 @@ impl NodeService {
         endpoint.network_change().await;
     }
 
-    /// The control endpoint, when `ticket` points at the control endpoint of
-    /// a paired peer or of an unpaired peer that invited us, so the transfer reuses the warm connection. `None` for any
-    /// other ticket: dialing a stranger from here would reveal our identity.
-    pub async fn transfer_endpoint(&self, ticket: &str) -> Option<Endpoint> {
-        let ticket = iroh_blobs::ticket::BlobTicket::from_str(ticket).ok()?;
-        let sender = ticket.addr().id;
-        let access = self.access.read().await;
-        if !access.allowed.contains(&sender) && !access.invite_senders.contains(&sender) {
+    /// How to receive `ticket` over the control endpoint's warm connection:
+    /// the endpoint and a ticket for the sender's control endpoint, when the
+    /// invite carrying `ticket` offered it and the sender is still trusted.
+    /// `None`: receive `ticket` itself on a fresh endpoint, as for any ticket
+    /// not from an invite, so ticket, QR and link senders never learn our id.
+    pub async fn transfer_route(&self, ticket: &str) -> Option<(Endpoint, String)> {
+        let sender = self.access.read().await.node_offer(ticket)?;
+        if self.blocked.read().await.contains(&sender.to_string()) {
             return None;
         }
-        drop(access);
-        Some(self.runtime.lock().await.endpoint.clone())
+        let share = iroh_blobs::ticket::BlobTicket::from_str(ticket).ok()?;
+        let endpoint = self.runtime.lock().await.endpoint.clone();
+        // Our own view of how to reach the sender, never the invite's addresses.
+        let relay = self
+            .paired_store
+            .get(&sender.to_string())
+            .ok()
+            .flatten()
+            .and_then(|device| device.relay_url);
+        let addr = build_control_connect_addr(&endpoint, sender, relay.as_deref());
+        let node_ticket = iroh_blobs::ticket::BlobTicket::new(addr, share.hash(), share.format());
+        Some((endpoint, node_ticket.to_string()))
     }
 
     /// Also serve `share` from the control endpoint, to the peers later
@@ -1800,8 +1869,8 @@ impl NodeService {
         if !self.served_share.add_recipient(ticket.hash(), recipient) {
             return None;
         }
-        let mut addr = self.runtime.lock().await.endpoint.addr();
-        apply_options(&mut addr, AddrInfoOptions::RelayAndAddresses);
+        // Just our id: receivers reach us by their own lookup, not addresses we hand out.
+        let addr = iroh::EndpointAddr::from(self.identity.endpoint_id().parse::<EndpointId>().ok()?);
         Some(iroh_blobs::ticket::BlobTicket::new(addr, ticket.hash(), ticket.format()).to_string())
     }
 
@@ -1956,6 +2025,7 @@ impl NodeService {
             self.blocked.write().await.insert(endpoint_id.to_string());
             if let Ok(id) = EndpointId::from_str(endpoint_id) {
                 self.served_share.revoke(&id);
+                self.access.write().await.node_offers.retain(|_, offer| offer.sender != id);
             }
         }
         self.deliver_invite_response(endpoint_id, false, false)
@@ -2801,7 +2871,7 @@ mod tests {
             discoverability: Discoverability::default(),
             invite_links: HashMap::new(),
             link_requests: HashMap::new(),
-            invite_senders: HashSet::new(),
+            node_offers: HashMap::new(),
             served_share: ServedShare::default(),
         }
     }
@@ -2831,6 +2901,52 @@ mod tests {
         assert!(!access.invite_link_open(later));
         assert!(!access.redeem_invite_link("tok", later));
         assert!(access.invite_links.is_empty(), "expired tokens are dropped");
+    }
+
+    /// An invite's control-endpoint offer counts only for the connection's
+    /// own id and the same share, can't be taken over by a replaying peer,
+    /// lapses for a sender that unpaired us, and is bounded in number.
+    #[test]
+    fn node_offers_are_checked_and_bounded() {
+        use iroh_blobs::{ticket::BlobTicket, BlobFormat, Hash};
+        let id = || iroh::SecretKey::generate().public();
+        let ticket = |at: EndpointId, hash: &[u8]| {
+            BlobTicket::new(at.into(), Hash::new(hash), BlobFormat::HashSeq).to_string()
+        };
+        let (sender, other, share_endpoint) = (id(), id(), id());
+        let share = ticket(share_endpoint, b"a");
+        let mut state = access();
+
+        state.record_node_offer(sender, false, &share, Some(&ticket(other, b"a")));
+        assert_eq!(state.node_offer(&share), None, "points at a third party");
+        state.record_node_offer(sender, false, &share, Some(&ticket(sender, b"b")));
+        assert_eq!(state.node_offer(&share), None, "a different share");
+        state.record_node_offer(sender, false, &share, None);
+        assert_eq!(state.node_offer(&share), None, "no offer");
+
+        state.record_node_offer(sender, false, &share, Some(&ticket(sender, b"a")));
+        assert_eq!(state.node_offer(&share), Some(sender));
+        state.record_node_offer(other, false, &share, Some(&ticket(other, b"a")));
+        assert_eq!(state.node_offer(&share), Some(sender), "first sender keeps it");
+
+        let paired_share = ticket(share_endpoint, b"p");
+        state.allowed.insert(other);
+        state.record_node_offer(other, true, &paired_share, Some(&ticket(other, b"p")));
+        assert_eq!(state.node_offer(&paired_share), Some(other));
+        state.unpair(&other);
+        assert_eq!(state.node_offer(&paired_share), None, "sender unpaired us since");
+
+        for n in 0..2 * MAX_NODE_OFFERS {
+            let hash = n.to_string();
+            let sender = id();
+            state.record_node_offer(
+                sender,
+                false,
+                &ticket(share_endpoint, hash.as_bytes()),
+                Some(&ticket(sender, hash.as_bytes())),
+            );
+        }
+        assert!(state.node_offers.len() <= MAX_NODE_OFFERS);
     }
 
     /// An unanswered invite stops being honoured once it expires, and expired

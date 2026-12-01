@@ -474,10 +474,11 @@ impl PairedConnectionManager {
                     sender_name,
                     node_ticket,
                 } => {
-                    let (blob_ticket, _) = crate::pairing_util::invite_ticket(
-                        &conn.remote_id(),
-                        blob_ticket,
-                        node_ticket,
+                    self.access.write().await.record_node_offer(
+                        conn.remote_id(),
+                        true,
+                        &blob_ticket,
+                        node_ticket.as_deref(),
                     );
                     emit_paired_invite_received(
                         &self.app_handle,

@@ -106,8 +106,8 @@ async fn a_paired_peer_downloads_over_the_control_endpoint() {
     let _served = alice.serve_share(&share);
 
     assert!(
-        bob.transfer_endpoint(&share.ticket).await.is_none(),
-        "a per-share ticket must not get the node endpoint"
+        bob.transfer_route(&share.ticket).await.is_none(),
+        "a ticket that came with no invite must not get the node endpoint"
     );
     alice
         .invite_paired_device(&bob.endpoint_id(), &share.ticket, 1, 18)
@@ -115,8 +115,9 @@ async fn a_paired_peer_downloads_over_the_control_endpoint() {
         .expect("invite");
     wait_until("bob to get the invite", DEADLINE, || invited_ticket(&bob).is_some()).await;
     let ticket = invited_ticket(&bob).unwrap();
-    let endpoint = bob.transfer_endpoint(&ticket).await.expect("paired sender");
-    let addr = BlobTicket::from_str(&ticket).unwrap().addr().clone();
+    assert_eq!(ticket, share.ticket, "the UI keeps the share's own ticket");
+    let (endpoint, node_ticket) = bob.transfer_route(&ticket).await.expect("paired sender");
+    let addr = BlobTicket::from_str(&node_ticket).unwrap().addr().clone();
     let fetched = engine::fetch_metadata_on(&endpoint, addr)
         .await
         .expect("metadata over the control endpoint");
@@ -136,13 +137,13 @@ fn invited_ticket(node: &TestNode) -> Option<String> {
 }
 
 async fn receive(node: &TestNode, ticket: String, out: std::path::PathBuf) {
-    let endpoint = node
-        .transfer_endpoint(&ticket)
+    let (endpoint, node_ticket) = node
+        .transfer_route(&ticket)
         .await
         .expect("the inviting sender gets the node endpoint");
     let (_cancel, cancel_rx) = common::no_cancel();
     engine::download_with_conflict_choice(
-        ticket,
+        node_ticket,
         ReceiveOptions {
             output_dir: Some(out),
             ..Default::default()
@@ -176,8 +177,9 @@ async fn a_paired_invite_is_served_from_the_control_endpoint() {
         .expect("invite");
     wait_until("bob to get the invite", DEADLINE, || invited_ticket(&bob).is_some()).await;
     let ticket = invited_ticket(&bob).unwrap();
-    let sender = BlobTicket::from_str(&ticket).unwrap().addr().id.to_string();
-    assert_eq!(sender, alice.endpoint_id(), "invite points at alice's control endpoint");
+    let (_, node_ticket) = bob.transfer_route(&ticket).await.expect("offered");
+    let sender = BlobTicket::from_str(&node_ticket).unwrap().addr().id.to_string();
+    assert_eq!(sender, alice.endpoint_id(), "routed to alice's control endpoint");
 
     let out = fixture.output_dir();
     receive(&bob, ticket, out.clone()).await;
@@ -216,7 +218,6 @@ async fn a_nearby_invitee_pulls_from_the_control_endpoint() {
         .expect("invite"));
     wait_until("carol to get the invite", DEADLINE, || invited_ticket(&carol).is_some()).await;
     let ticket = invited_ticket(&carol).unwrap();
-    assert_ne!(ticket, share.ticket, "the invite carries the control ticket");
 
     let out = fixture.output_dir();
     receive(&carol, ticket, out.clone()).await;
@@ -292,4 +293,61 @@ async fn unpairing_or_blocking_closes_open_transfers() {
         .await
         .expect("block carol");
     assert!(closed_403(&carols).await, "blocking closes the open connection");
+}
+
+/// When the control route is gone (here: the receiver no longer trusts the
+/// sender), the invite's own ticket still downloads on a fresh endpoint.
+/// Blocking the sender drops its offer too.
+#[tokio::test]
+async fn receiving_falls_back_to_the_share_ticket() {
+    let (alice, bob) = spawn_paired_nodes().await;
+    let fixture = TestFixture::new();
+    let file = fixture.create_file("a.txt", b"fallback");
+    let share = start_share_items(vec![file], SendOptions::default(), &None, None)
+        .await
+        .expect("share");
+    let _served = alice.serve_share(&share);
+    alice
+        .invite_paired_device(&bob.endpoint_id(), &share.ticket, 1, 8)
+        .await
+        .expect("invite");
+    wait_until("bob to get the invite", DEADLINE, || invited_ticket(&bob).is_some()).await;
+    let ticket = invited_ticket(&bob).unwrap();
+    assert!(bob.transfer_route(&ticket).await.is_some());
+
+    bob.forget_paired_silently_for_tests(&alice.endpoint_id())
+        .await
+        .expect("forget alice");
+    assert!(bob.transfer_route(&ticket).await.is_none(), "no longer trusted");
+
+    let out = fixture.output_dir();
+    let (_cancel, cancel_rx) = common::no_cancel();
+    engine::download(
+        ticket.clone(),
+        ReceiveOptions {
+            output_dir: Some(out.clone()),
+            ..Default::default()
+        },
+        None,
+        cancel_rx,
+    )
+    .await
+    .expect("download with the share's own ticket");
+    assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"fallback");
+
+    // A Nearby offer is dropped when its sender is blocked.
+    let carol = spawn_node("carol").await;
+    carol.set_discoverability(Discoverability::Everyone).await;
+    alice.inject_nearby_device_for_tests(&carol.endpoint_id()).await;
+    assert!(alice
+        .invite_nearby_device(&carol.endpoint_id(), &share.ticket, 1, 8)
+        .await
+        .expect("invite carol"));
+    wait_until("carol to get the invite", DEADLINE, || invited_ticket(&carol).is_some()).await;
+    assert!(carol.transfer_route(&ticket).await.is_some());
+    carol
+        .decline_nearby_invite(&alice.endpoint_id(), true)
+        .await
+        .expect("block alice");
+    assert!(carol.transfer_route(&ticket).await.is_none(), "blocked sender");
 }

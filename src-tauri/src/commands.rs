@@ -382,10 +382,11 @@ pub async fn fetch_ticket_metadata(
     let ticket_len = ticket.len();
     tracing::info!(ticket_len, "fetch_ticket_metadata called");
 
-    // A paired sender's control-endpoint ticket: ask over the warm connection.
+    // An invite that offered the sender's control endpoint: ask over the warm
+    // connection, else fall through to a fresh endpoint with the ticket itself.
     if let Some(node) = app_state_node(&state).await {
-        if let Some(endpoint) = node.transfer_endpoint(&ticket).await {
-            let addr = ticket
+        if let Some((endpoint, node_ticket)) = node.transfer_route(&ticket).await {
+            let addr = node_ticket
                 .parse::<iroh_blobs::ticket::BlobTicket>()
                 .map_err(|e| e.to_string())?
                 .addr()
@@ -546,14 +547,16 @@ pub async fn receive_file(
         // the connection exists. `resumable_store_path` is set at open, not finalize
         // — a crash never reaches finalize, stranding the partial store.
         let node = app_state_node(&state).await;
-        let sender_peer = sender_peer_from_ticket(&ticket, &node);
-        let node_endpoint = match &node {
-            Some(node) => node.transfer_endpoint(&ticket).await,
+        let route = match &node {
+            Some(node) => node.transfer_route(&ticket).await,
             None => None,
         };
-        Ok::<_, String>((relay_mode, fell_back_to_public, sender_peer, node_endpoint))
+        // The control ticket names the sending device; a share ticket doesn't.
+        let named_by = route.as_ref().map_or(&ticket, |(_, node_ticket)| node_ticket);
+        let sender_peer = sender_peer_from_ticket(named_by, &node);
+        Ok::<_, String>((relay_mode, fell_back_to_public, sender_peer, route))
     };
-    let (relay_mode, fell_back_to_public, sender_peer, node_endpoint) = tokio::select! {
+    let (relay_mode, fell_back_to_public, sender_peer, route) = tokio::select! {
         biased;
         _ = &mut cancel_rx => return Err("cancelled".to_string()),
         prepared = setup => prepared?,
@@ -608,6 +611,12 @@ pub async fn receive_file(
     let conflict_choice = state.lock().await.sessions.arm_conflict_choice();
     #[cfg(target_os = "android")]
     let conflict_choice = None;
+    // Without a route (no offer, sender untrusted since, node down) the
+    // invite's own ticket is received on a fresh endpoint.
+    let (ticket, node_endpoint) = match route {
+        Some((endpoint, node_ticket)) => (node_ticket, Some(endpoint)),
+        None => (ticket, None),
+    };
     let result = engine::download_with_conflict_choice(
         ticket,
         options,
