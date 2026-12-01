@@ -285,12 +285,18 @@ pub async fn send_items(
 
     match start_result {
         Ok((ticket, result, recorder)) => {
+            // Paired and Nearby invites then carry a ticket for the node's
+            // control endpoint; the returned ticket stays on the share's own.
+            let served = app_state_node(&state)
+                .await
+                .map(|node| node.serve_share(&result));
             // Keeps the full send result alive to preserve router/temp_tag lifecycle.
             state.lock().await.current_share = Some(ShareHandle::new(
                 ticket.clone(),
                 result,
                 recorder,
                 send_slot,
+                served,
             ));
             Ok(ticket)
         }

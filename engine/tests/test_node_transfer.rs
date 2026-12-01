@@ -4,13 +4,16 @@
 
 mod common;
 
-use common::{spawn_node, spawn_paired_nodes, TestFixture};
+use common::{spawn_node, spawn_paired_nodes, wait_until, MockEventEmitter, TestFixture, TestNode};
+use engine::events::{PeerProgress, PeerState};
 use engine::{start_share_items, Discoverability, FileMetadata, ReceiveOptions, SendOptions};
 use iroh::endpoint::{Connection, ConnectionError};
 use iroh::EndpointAddr;
 use iroh_blobs::ticket::BlobTicket;
 use std::str::FromStr;
 use std::time::Duration;
+
+const DEADLINE: Duration = Duration::from_secs(30);
 
 /// A refused peer's connection is closed with 403 right after the handshake;
 /// an admitted one stays open waiting for its request.
@@ -119,4 +122,99 @@ async fn a_paired_peer_downloads_over_the_control_endpoint() {
     .expect("download over the control endpoint");
     assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"over the warm path");
     assert!(!endpoint.is_closed(), "the node endpoint stays open");
+}
+
+/// The ticket in the last `paired-invite-received` event `node` emitted.
+fn invited_ticket(node: &TestNode) -> Option<String> {
+    let event = node.events.events_with_name("paired-invite-received").pop()?;
+    let payload: serde_json::Value = serde_json::from_str(event.payload.as_deref()?).ok()?;
+    Some(payload["blob_ticket"].as_str()?.to_string())
+}
+
+async fn receive(node: &TestNode, ticket: String, out: std::path::PathBuf) {
+    let endpoint = node
+        .transfer_endpoint(&ticket)
+        .await
+        .expect("the inviting sender gets the node endpoint");
+    let (_cancel, cancel_rx) = common::no_cancel();
+    engine::download_with_conflict_choice(
+        ticket,
+        ReceiveOptions {
+            output_dir: Some(out),
+            ..Default::default()
+        },
+        None,
+        cancel_rx,
+        None,
+        Some(endpoint),
+    )
+    .await
+    .expect("download over the control endpoint");
+}
+
+/// A paired invite carries the sender's control-endpoint ticket, and the
+/// share's own progress reports the receiver by its device id and route.
+#[tokio::test]
+async fn a_paired_invite_is_served_from_the_control_endpoint() {
+    let (alice, bob) = spawn_paired_nodes().await;
+    let fixture = TestFixture::new();
+    let file = fixture.create_file("a.txt", b"paired");
+    let emitter = MockEventEmitter::new();
+    let app: engine::AppHandle = Some(emitter.clone());
+    let share = start_share_items(vec![file], SendOptions::default(), &app, None)
+        .await
+        .expect("share");
+    let _served = alice.serve_share(&share);
+
+    alice
+        .invite_paired_device(&bob.endpoint_id(), &share.ticket, 1, 6)
+        .await
+        .expect("invite");
+    wait_until("bob to get the invite", DEADLINE, || invited_ticket(&bob).is_some()).await;
+    let ticket = invited_ticket(&bob).unwrap();
+    let sender = BlobTicket::from_str(&ticket).unwrap().addr().id.to_string();
+    assert_eq!(sender, alice.endpoint_id(), "invite points at alice's control endpoint");
+
+    let out = fixture.output_dir();
+    receive(&bob, ticket, out.clone()).await;
+    assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"paired");
+
+    let bob_id = bob.endpoint_id();
+    wait_until("alice's share to report bob completed", DEADLINE, || {
+        emitter
+            .events_with_name(engine::events::PEER_PROGRESS)
+            .iter()
+            .filter_map(|e| serde_json::from_str::<PeerProgress>(e.payload.as_deref()?).ok())
+            .any(|p| p.endpoint_id == bob_id && p.state == PeerState::Completed && p.route.is_some())
+    })
+    .await;
+}
+
+/// A Nearby invitee can pull over the control endpoint before it has
+/// answered the invite; a QR share's ticket is left alone.
+#[tokio::test]
+async fn a_nearby_invitee_pulls_from_the_control_endpoint() {
+    let alice = spawn_node("alice").await;
+    let carol = spawn_node("carol").await;
+    carol.set_discoverability(Discoverability::Everyone).await;
+    alice.inject_nearby_device_for_tests(&carol.endpoint_id()).await;
+
+    let fixture = TestFixture::new();
+    let file = fixture.create_file("a.txt", b"nearby");
+    let share = start_share_items(vec![file], SendOptions::default(), &None, None)
+        .await
+        .expect("share");
+    let _served = alice.serve_share(&share);
+
+    assert!(alice
+        .invite_nearby_device(&carol.endpoint_id(), &share.ticket, 1, 6)
+        .await
+        .expect("invite"));
+    wait_until("carol to get the invite", DEADLINE, || invited_ticket(&carol).is_some()).await;
+    let ticket = invited_ticket(&carol).unwrap();
+    assert_ne!(ticket, share.ticket, "the invite carries the control ticket");
+
+    let out = fixture.output_dir();
+    receive(&carol, ticket, out.clone()).await;
+    assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"nearby");
 }

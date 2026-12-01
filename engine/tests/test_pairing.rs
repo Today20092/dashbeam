@@ -264,6 +264,7 @@ async fn control_message_framing_roundtrip() {
         file_count: 3,
         total_size: 42,
         sender_name: "Laptop".to_string(),
+        node_ticket: None,
     };
     write_message(&mut client, &sent).await.expect("write");
     let received = read_message(&mut server).await.expect("read");
@@ -273,6 +274,7 @@ async fn control_message_framing_roundtrip() {
             file_count,
             total_size,
             sender_name,
+            ..
         } => {
             assert_eq!(blob_ticket, "ticket");
             assert_eq!(file_count, 3);
@@ -293,6 +295,7 @@ async fn control_message_framing_rejects_oversized_and_bad_lengths() {
         file_count: 1,
         total_size: 1,
         sender_name: "s".to_string(),
+        node_ticket: None,
     };
     assert!(write_message(&mut client, &oversized).await.is_err());
 

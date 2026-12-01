@@ -472,8 +472,13 @@ impl PairedConnectionManager {
                     file_count,
                     total_size,
                     sender_name,
+                    node_ticket,
                 } => {
-
+                    let (blob_ticket, _) = crate::pairing_util::invite_ticket(
+                        &conn.remote_id(),
+                        blob_ticket,
+                        node_ticket,
+                    );
                     emit_paired_invite_received(
                         &self.app_handle,
                         &remote_id,

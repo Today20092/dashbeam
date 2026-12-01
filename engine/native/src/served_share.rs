@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use iroh::endpoint::Connection;
 use iroh::protocol::{AcceptError, ProtocolHandler};
+use iroh_blobs::Hash;
 use protocol::ShareHandlers;
 use tokio::sync::watch;
 
@@ -17,6 +18,7 @@ pub(crate) struct ServedShare(Arc<Mutex<Option<Entry>>>);
 #[derive(Debug)]
 struct Entry {
     id: u64,
+    hash: Hash,
     handlers: ShareHandlers,
     /// Closes when the guard drops, i.e. the share stopped.
     stopped: watch::Receiver<()>,
@@ -45,12 +47,13 @@ impl ServedShare {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub(crate) fn serve(&self, handlers: ShareHandlers) -> ServedShareGuard {
+    pub(crate) fn serve(&self, hash: Hash, handlers: ShareHandlers) -> ServedShareGuard {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (stop, stopped) = watch::channel(());
         *self.lock() = Some(Entry {
             id,
+            hash,
             handlers,
             stopped,
         });
@@ -59,6 +62,10 @@ impl ServedShare {
             id,
             _stop: stop,
         }
+    }
+
+    pub(crate) fn hash(&self) -> Option<Hash> {
+        self.lock().as_ref().map(|entry| entry.hash)
     }
 
     fn current(&self) -> Option<(ShareHandlers, watch::Receiver<()>)> {

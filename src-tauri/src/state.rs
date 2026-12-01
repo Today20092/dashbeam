@@ -1,6 +1,6 @@
 use crate::history::HistoryRecordingEmitter;
 use crate::session::{SendGuard, Sessions};
-use engine::{NodeService, SendResult};
+use engine::{NodeService, SendResult, ServedShareGuard};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -27,6 +27,9 @@ pub struct ShareHandle {
     pub recorder: Option<Arc<HistoryRecordingEmitter>>,
     /// Keeps the send slot taken until this share is stopped.
     _send_slot: SendGuard,
+    /// Also serves the share to paired and Nearby peers from the node's
+    /// control endpoint until this handle drops.
+    _served: Option<ServedShareGuard>,
 }
 
 impl ShareHandle {
@@ -35,12 +38,14 @@ impl ShareHandle {
         send_result: SendResult,
         recorder: Option<Arc<HistoryRecordingEmitter>>,
         send_slot: SendGuard,
+        served: Option<ServedShareGuard>,
     ) -> Self {
         Self {
             ticket,
             send_result,
             recorder,
             _send_slot: send_slot,
+            _served: served,
         }
     }
 

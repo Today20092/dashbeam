@@ -47,6 +47,11 @@ pub(crate) struct AccessState {
     pub(crate) invite_links: HashMap<String, std::time::Instant>,
     /// Redeemed link requests waiting for this user's confirm, by endpoint id.
     pub(crate) link_requests: HashMap<String, PendingNearbyInvite>,
+    /// Unpaired peers whose invite carried their control-endpoint ticket.
+    /// They dialed us, so they know our id: receiving from them over the
+    /// control endpoint reveals nothing. In memory only; the unpaired rate
+    /// limit bounds it.
+    pub(crate) invite_senders: HashSet<EndpointId>,
 }
 
 impl AccessState {
@@ -575,8 +580,13 @@ impl ControlProtocol {
                 file_count,
                 total_size,
                 sender_name,
+                node_ticket,
             } => {
-
+                let (blob_ticket, from_node) =
+                    crate::pairing_util::invite_ticket(remote, blob_ticket, node_ticket);
+                if from_node && !peer_is_paired {
+                    self.ctx.access.write().await.invite_senders.insert(*remote);
+                }
                 crate::pairing_util::emit_paired_invite_received(
                     &self.ctx.app_handle,
                     &remote.to_string(),
@@ -968,6 +978,7 @@ impl NodeService {
             discoverability,
             invite_links: HashMap::new(),
             link_requests: HashMap::new(),
+            invite_senders: HashSet::new(),
         }));
         let pairing_host_open = Arc::new(AtomicBool::new(false));
         let pairing_host_persistent = Arc::new(AtomicBool::new(false));
@@ -1184,14 +1195,17 @@ impl NodeService {
         endpoint.network_change().await;
     }
 
-    /// The control endpoint, when `ticket` points at a paired peer's control
-    /// endpoint, so the transfer reuses the warm connection. `None` for any
+    /// The control endpoint, when `ticket` points at the control endpoint of
+    /// a paired peer or of an unpaired peer that invited us, so the transfer reuses the warm connection. `None` for any
     /// other ticket: dialing a stranger from here would reveal our identity.
     pub async fn transfer_endpoint(&self, ticket: &str) -> Option<Endpoint> {
         let ticket = iroh_blobs::ticket::BlobTicket::from_str(ticket).ok()?;
-        if !self.access.read().await.allowed.contains(&ticket.addr().id) {
+        let sender = ticket.addr().id;
+        let access = self.access.read().await;
+        if !access.allowed.contains(&sender) && !access.invite_senders.contains(&sender) {
             return None;
         }
+        drop(access);
         Some(self.runtime.lock().await.endpoint.clone())
     }
 
@@ -1199,7 +1213,8 @@ impl NodeService {
     /// Nearby invitees only (see `PairedOnlyHook::may_transfer`). Serving
     /// stops when the guard drops.
     pub fn serve_share(&self, share: &crate::types::SendResult) -> ServedShareGuard {
-        self.served_share.serve(share.handlers.clone())
+        self.served_share
+            .serve(share.temp_tag.hash(), share.handlers.clone())
     }
 
     pub fn device_info(&self) -> DeviceInfo {
@@ -1548,16 +1563,10 @@ impl NodeService {
         anyhow::ensure!(nearby_device.is_some(), "device is not on the local network");
         anyhow::ensure!(!blob_ticket.is_empty(), "no blob ticket provided");
 
-        // No cached session is possible for a device we've never talked to.
-        let delivered = self
-            .deliver_invite(endpoint_id, blob_ticket, file_count, total_size, false)
-            .await?;
-        if !delivered {
-            return Ok(false);
-        }
-
         // Track the invite so the peer's `InviteResponse` is recognized as a
-        // real answer and carries enough identity for mutual pairing.
+        // real answer and carries enough identity for mutual pairing, and so
+        // it may pull the share from the control endpoint. Recorded before
+        // delivery, which an auto-accepting peer can outrun.
         // Snapshotted now — the Nearby entry may have expired by then.
         let pending = match nearby_device.filter(|d| d.identified) {
             Some(d) => PendingNearbyInvite::nearby(
@@ -1573,12 +1582,24 @@ impl NodeService {
                 String::new(),
             ),
         };
-        self.pending_nearby_invites
+        let earlier = self
+            .pending_nearby_invites
             .write()
             .await
             .insert(endpoint_id.to_string(), pending);
 
-        Ok(true)
+        // No cached session is possible for a device we've never talked to.
+        let delivered = self
+            .deliver_invite(endpoint_id, blob_ticket, file_count, total_size, false)
+            .await;
+        if !matches!(delivered, Ok(true)) {
+            let mut pending = self.pending_nearby_invites.write().await;
+            match earlier {
+                Some(earlier) => pending.insert(endpoint_id.to_string(), earlier),
+                None => pending.remove(endpoint_id),
+            };
+        }
+        delivered
     }
 
     /// Asks a Nearby (unpaired LAN) device to pair — no file ticket.
@@ -1701,6 +1722,7 @@ impl NodeService {
             file_count,
             total_size,
             sender_name: self.identity.display_name(),
+            node_ticket: self.node_ticket_for(blob_ticket).await,
         };
         if let Err(err) = write_message(&mut send, &invite).await {
 
@@ -1720,6 +1742,18 @@ impl NodeService {
         });
 
         Ok(true)
+    }
+
+    /// The served share's ticket on the control endpoint, when `blob_ticket`
+    /// is that share. Only paired peers and Nearby invitees can use it.
+    async fn node_ticket_for(&self, blob_ticket: &str) -> Option<String> {
+        let ticket = iroh_blobs::ticket::BlobTicket::from_str(blob_ticket).ok()?;
+        if self.served_share.hash()? != ticket.hash() {
+            return None;
+        }
+        let mut addr = self.runtime.lock().await.endpoint.addr();
+        apply_options(&mut addr, AddrInfoOptions::RelayAndAddresses);
+        Some(iroh_blobs::ticket::BlobTicket::new(addr, ticket.hash(), ticket.format()).to_string())
     }
 
     async fn deliver_pair_request(&self, remote_endpoint_id: &str) -> anyhow::Result<bool> {
@@ -2197,6 +2231,7 @@ impl NodeService {
             file_count: 1,
             total_size: 1,
             sender_name: self.identity.display_name(),
+            node_ticket: None,
         };
         write_message(&mut send, &invite).await.context("write invite")
     }
@@ -2713,6 +2748,7 @@ mod tests {
             discoverability: Discoverability::default(),
             invite_links: HashMap::new(),
             link_requests: HashMap::new(),
+            invite_senders: HashSet::new(),
         }
     }
 

@@ -45,6 +45,26 @@ pub fn paired_invite_received_payload(
 }
 
 /// Emit `paired-invite-received` to the frontend (shared by inbound and outbound readers).
+/// The ticket an invite's receiver should use, and whether it is the
+/// sender's control-endpoint ticket. That one is taken only when it points at
+/// `sender`, the connection's verified id, so a peer can't make us dial a
+/// third party from our control endpoint.
+pub(crate) fn invite_ticket(
+    sender: &iroh::EndpointId,
+    blob_ticket: String,
+    node_ticket: Option<String>,
+) -> (String, bool) {
+    use std::str::FromStr;
+    let points_at_sender = |ticket: &str| {
+        iroh_blobs::ticket::BlobTicket::from_str(ticket)
+            .is_ok_and(|ticket| ticket.addr().id == *sender)
+    };
+    match node_ticket {
+        Some(ticket) if points_at_sender(&ticket) => (ticket, true),
+        _ => (blob_ticket, false),
+    }
+}
+
 pub fn emit_paired_invite_received(
     app_handle: &AppHandle,
     remote_endpoint_id: &str,
