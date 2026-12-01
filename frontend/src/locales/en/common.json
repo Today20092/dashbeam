@@ -33,7 +33,10 @@
 		"addContact": "Add a contact",
 		"unfinishedTitle": "A send didn't finish",
 		"unfinishedBody": "{{name}} stopped before it was delivered.",
-		"seeHistory": "See history"
+		"seeHistory": "See history",
+		"queued": "Waiting in the Outbox. It sends when {{name}} is online.",
+		"declined": "Declined",
+		"peerFailed": "Didn't finish. It's in the Outbox."
 	},
 	"webPreview": {
 		"banner": "Preview mode - file transfers require the desktop app.",
@@ -792,8 +795,14 @@
 	"outboxScreen": {
 		"title": "Outbox",
 		"emptyTitle": "Nothing waiting",
-		"emptyBody": "Sends that don’t finish will show up here.",
-		"notQueued": "These won’t send by themselves yet. Send them again from Send."
+		"emptyBody": "Sends to a device that’s offline wait here, and so do sends that don’t finish.",
+		"waitingOnline": "Sends when they’re online",
+		"sendingSoon": "Sending soon",
+		"stillSendQuestion": "Waiting over a week. Still send?",
+		"stillSend": "Still send",
+		"missing": "Files were moved or deleted",
+		"checkAgain": "Check the files again",
+		"sendWhenOnline": "Send when they’re online"
 	},
 	"settingsScreen": {
 		"title": "Settings",

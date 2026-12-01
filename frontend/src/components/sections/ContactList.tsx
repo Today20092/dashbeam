@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils'
 import { type Contact, ContactFace } from './ContactFace'
 
 export interface ContactRow {
+	/** React key when one contact has several rows (e.g. Outbox sends). */
+	id?: string
 	contact: Contact
 	status: string
 	tone?: 'muted' | 'success' | 'warning' | 'error'
@@ -39,8 +41,16 @@ export function ContactList({
 			)}
 			<ul className="-mx-2 flex flex-col">
 				{rows.map(
-					({ contact, status, tone = 'muted', badge, trailing, onClick }) => (
-						<li key={contact.name + contact.device}>
+					({
+						id,
+						contact,
+						status,
+						tone = 'muted',
+						badge,
+						trailing,
+						onClick,
+					}) => (
+						<li key={id ?? contact.name + contact.device}>
 							<button
 								type="button"
 								onClick={onClick}
