@@ -10,6 +10,7 @@ causes first.
 - [A transfer stalls or fails partway](#a-transfer-stalls-or-fails-partway)
 - [A paired device shows as Offline](#a-paired-device-shows-as-offline)
 - [The Nearby list is empty](#the-nearby-list-is-empty)
+- [Windows Firewall](#windows-firewall)
 - [I can't find the files I received](#i-cant-find-the-files-i-received)
 - [Updates don't install](#updates-dont-install)
 - [Collecting logs](#collecting-logs)
@@ -161,7 +162,8 @@ the quickest way to confirm this is the cause.
 **Speed depends on both devices' connections**, and on whether a direct connection could
 be established. When NAT traversal fails, traffic falls back to an encrypted relay, which
 is noticeably slower. **Settings → Network → Relay servers → Test connection** shows
-whether your relay is reachable and its latency.
+whether your relay is reachable and its latency. If both devices are on the same network
+and one runs Windows, check [Windows Firewall](#windows-firewall).
 
 **The web version is always relayed** and has limited throughput by design. For large
 transfers, use the desktop app on both ends.
@@ -229,6 +231,46 @@ You can control whether your device appears to others on the local network via
 **Settings → Network → Your discoverability** (Everyone / Paired only / Off). Changing
 this setting won't solve the Nearby list being empty if multicast is blocked; it only
 hides your device from those who *can* see the network.
+
+---
+
+## Windows Firewall
+
+A device shows up in **Nearby**, but transfers to or from a Windows PC are slow, as if
+they go through the relay rather than straight across your network.
+
+**Windows Firewall may be blocking the direct connection.** DashBeam needs to accept
+incoming connections from other devices on your network. When the firewall blocks them,
+DashBeam still connects through the encrypted relay, so it works, just slower.
+
+**Installed for all users (MSI, or the setup .exe run as administrator).** The installer
+adds an inbound rule named **DashBeam** for the app on **Private** networks only. Public
+networks stay blocked. Check that Windows treats your network as Private: open
+**Settings → Network & internet → Wi-Fi** (or **Ethernet**), choose your network, and set
+**Network profile type** to **Private network**. Do this only on networks you trust, such
+as your home network.
+
+**Installed for your user only (the default setup .exe).** Adding a firewall rule needs
+administrator rights, so the installer skips it. When DashBeam first goes online, Windows
+may ask whether to allow it on networks. Tick **Private networks** and choose **Allow**.
+If you dismissed that prompt, add the rule yourself:
+
+1. Open **Windows Security → Firewall & network protection → Allow an app through
+   firewall**.
+2. Choose **Change settings**, then **Allow another app…**, and browse to `DashBeam.exe`
+   (usually in `%LOCALAPPDATA%\DashBeam`).
+3. Tick **Private** for DashBeam, untick **Public**, and choose **OK**.
+
+Or, from a terminal opened as administrator:
+
+```powershell
+$exe = "$env:LOCALAPPDATA\DashBeam\DashBeam.exe"
+netsh advfirewall firewall add rule name="DashBeam" dir=in action=allow profile=private protocol=UDP program="$exe"
+netsh advfirewall firewall add rule name="DashBeam" dir=in action=allow profile=private protocol=TCP program="$exe"
+```
+
+Uninstalling DashBeam removes the rule if the installer added it. A rule you added
+yourself stays until you delete it.
 
 ---
 
