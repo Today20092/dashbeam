@@ -130,6 +130,7 @@ pub async fn start_share_items(
             _progress_handle: outcome.progress_handle,
             _store: outcome.store,
             completed_peers: outcome.completed_peers,
+            handlers: outcome.handlers,
         })
     };
 

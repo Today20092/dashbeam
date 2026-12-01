@@ -34,6 +34,7 @@ use crate::paired_connections::{invite_wait_timeout, PairedConnectionManager};
 use crate::pairing_util::{build_control_connect_addr, set_presence};
 use crate::rate_limit::UnpairedRateLimiter;
 use crate::runtime::NodeRuntime;
+use crate::served_share::{ServedShare, ServedShareGuard, ServedShareProtocol};
 
 #[derive(Debug)]
 pub(crate) struct AccessState {
@@ -920,6 +921,9 @@ pub struct NodeService {
     /// Held across each one's whole decide-rebuild-settle sequence so the
     /// decision can't go stale before its consequence runs.
     network_transition: Mutex<()>,
+    /// The share the control endpoint serves. Kept across rebuilds; transfers
+    /// in flight on the old endpoint fail and the receiver can resume.
+    served_share: ServedShare,
 }
 
 impl NodeService {
@@ -977,6 +981,7 @@ impl NodeService {
         let nearby_unavailable: Arc<std::sync::RwLock<Option<String>>> =
             Arc::new(std::sync::RwLock::new(None));
         let unpaired_limiter = Arc::new(std::sync::Mutex::new(UnpairedRateLimiter::new()));
+        let served_share = ServedShare::default();
 
         let paired_connections = Arc::new(PairedConnectionManager::new(
             identity.clone(),
@@ -1001,6 +1006,7 @@ impl NodeService {
             network_ready.clone(),
             relay_mode.clone(),
             discovery_mode.clone(),
+            served_share.clone(),
         )
         .await?;
         let runtime = Arc::new(Mutex::new(runtime));
@@ -1047,6 +1053,7 @@ impl NodeService {
             network_transition: Mutex::new(()),
             blocked,
             pending_nearby_invites,
+            served_share,
         })
     }
 
@@ -1131,6 +1138,7 @@ impl NodeService {
             self.network_ready.clone(),
             relay_mode.clone(),
             discovery_mode.clone(),
+            self.served_share.clone(),
         )
         .await?;
 
@@ -1174,6 +1182,13 @@ impl NodeService {
     pub async fn network_change(&self) {
         let endpoint = self.runtime.lock().await.endpoint.clone();
         endpoint.network_change().await;
+    }
+
+    /// Also serve `share` from the control endpoint, to paired peers and
+    /// Nearby invitees only (see `PairedOnlyHook::may_transfer`). Serving
+    /// stops when the guard drops.
+    pub fn serve_share(&self, share: &crate::types::SendResult) -> ServedShareGuard {
+        self.served_share.serve(share.handlers.clone())
     }
 
     pub fn device_info(&self) -> DeviceInfo {
@@ -2132,6 +2147,21 @@ impl NodeService {
         }
     }
 
+    /// Test-only: dial a peer's control endpoint on any ALPN from ours.
+    #[doc(hidden)]
+    pub async fn dial_for_tests(&self, endpoint_id: &str, alpn: &[u8]) -> anyhow::Result<Connection> {
+        let remote = EndpointId::from_str(endpoint_id)?;
+        let endpoint = self.runtime.lock().await.endpoint.clone();
+        let addr = build_control_connect_addr(&endpoint, remote, None);
+        tokio::time::timeout(
+            Duration::from_secs(PRESENCE_CONNECT_TIMEOUT_SECS),
+            endpoint.connect(addr, alpn),
+        )
+        .await
+        .context("connect timeout")?
+        .context("connect failed")
+    }
+
     /// Test-only: send a `Recognition` over an existing control connection —
     /// the second half of `PairedConnectionManager::connect_and_recognize`,
     /// split out so a test can delay it past a pairing commit.
@@ -2543,6 +2573,7 @@ async fn build_runtime(
     network_ready: Arc<AtomicBool>,
     relay_mode: RelayMode,
     discovery_mode: DiscoveryModeOption,
+    served_share: ServedShare,
 ) -> anyhow::Result<NodeRuntime> {
 
     let hook = PairedOnlyHook {
@@ -2583,7 +2614,11 @@ async fn build_runtime(
         .secret_key(identity.secret_key.clone())
         .relay_mode(relay_mode.clone())
         .hooks(hook)
-        .alpns(vec![CONTROL_ALPN.to_vec()])
+        .alpns(vec![
+            CONTROL_ALPN.to_vec(),
+            iroh_blobs::ALPN.to_vec(),
+            METADATA_ALPN.to_vec(),
+        ])
         .bind()
         .await?;
 
@@ -2609,6 +2644,20 @@ async fn build_runtime(
 
     let router = Router::builder(endpoint.clone())
         .accept(CONTROL_ALPN, control)
+        .accept(
+            iroh_blobs::ALPN,
+            ServedShareProtocol {
+                share: served_share.clone(),
+                metadata: false,
+            },
+        )
+        .accept(
+            METADATA_ALPN,
+            ServedShareProtocol {
+                share: served_share,
+                metadata: true,
+            },
+        )
         .spawn();
 
     let mark_network_ready = {
