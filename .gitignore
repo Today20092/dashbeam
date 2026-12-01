@@ -140,6 +140,7 @@ docs/*
 !docs/agents/
 !docs/adr/
 !docs/research/
+!docs/research/*.md
 !docs/agents/*.md
 !docs/adr/*.md
 !AGENTS.md
