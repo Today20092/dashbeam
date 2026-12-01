@@ -728,6 +728,12 @@
 		"nameOnDevice": "Name on this device",
 		"photo": "Photo",
 		"initials": "Initials",
+		"photoFromContact": "Their photo",
+		"addPhoto": "Add photo",
+		"changePhoto": "Change photo",
+		"removePhoto": "Remove photo",
+		"addedByLink": "Added by link",
+		"notAccepting": "Not delivered: {{name}} isn’t accepting files from this device.",
 		"acceptWithoutAsking": "Accept without asking",
 		"isMyDevice": "This is my device",
 		"isMyDeviceHint": "Shown under My devices",
@@ -756,6 +762,12 @@
 			"nearbyNote": "Names and photos appear after you’re connected.",
 			"linkUnavailable": "Links aren’t available yet",
 			"linkUnavailableBody": "For now, copy your code from My QR and send it in any chat.",
+			"createLink": "Create a one-time link",
+			"linkNote": "Works once, for 10 minutes. You’ll confirm before they’re added.",
+			"pasteLink": "Paste their invite link",
+			"linkSent": "Sent. They’ll confirm on their side.",
+			"linkFailed": "Couldn’t use that link",
+			"linkUnreachable": "Their device didn’t answer. Make sure DashBeam is open there.",
 			"added": "{{name}} added",
 			"deviceAdded": "{{name}} is yours now",
 			"done": "Done"
@@ -763,7 +775,8 @@
 		"request": {
 			"title": "New contact",
 			"wantsToAdd": "{{name}} wants to add you",
-			"codeHint": "{{name}}’s screen should show the same code. Accept only if it matches."
+			"codeHint": "{{name}}’s screen should show the same code. Accept only if it matches.",
+			"viaLink": "{{name}} used your invite link. Accept only if you sent it to them."
 		},
 		"verify": {
 			"title": "Check the code",

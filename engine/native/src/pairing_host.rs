@@ -107,12 +107,15 @@ impl NodeService {
         let (mut send, mut recv) = conn.open_bi().await.context("open bi stream for join")?;
 
         // Send first so the host can accept_bi and begin its side of the handshake.
+        let (profile_name, photo, _) = self.identity.profile();
         let info = ControlMessage::PairingInfo {
             endpoint_id: self.identity.endpoint_id(),
             display_name: self.identity.display_name(),
             device_type: self.identity.device_type(),
             os: self.identity.os(),
             signature: sign_challenge(&self.identity.secret_key, &keying),
+            profile_name,
+            photo,
         };
         write_message(&mut send, &info)
             .await
@@ -140,12 +143,15 @@ impl NodeService {
             device_type,
             os,
             signature,
+            profile_name,
+            photo,
         } = host_info
         else {
 
             anyhow::bail!("expected host PairingInfo");
         };
         let peer_id = EndpointId::from_str(&endpoint_id).context("invalid host endpoint id")?;
+        anyhow::ensure!(peer_id == remote, "host PairingInfo names a different device");
         if !verify_challenge(&peer_id, &keying, &signature) {
             anyhow::bail!("host PairingInfo signature invalid");
         }
@@ -160,7 +166,7 @@ impl NodeService {
             last_seen_at: now,
             relay_url: host_relay_url.clone(),
             pairing_status: PairingStatus::Active,
-            trusted: false,
+            ..crate::pairing_util::valid_profile(&profile_name, photo.as_deref())
         })?;
         self.access.write().await.allowed.insert(peer_id);
         self.paired_connections.refresh().await;

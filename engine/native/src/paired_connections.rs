@@ -19,8 +19,9 @@ use tokio::task::JoinHandle;
 use crate::device_identity::{DeviceIdentity, PairedDeviceStore};
 use crate::node::AccessState;
 use crate::pairing_util::{
-    apply_recognition, build_control_connect_addr, emit_device_unpaired_remote,
-    emit_paired_invite_received, emit_paired_invite_response, set_presence,
+    apply_peer_profile, apply_recognition, build_control_connect_addr,
+    emit_device_unpaired_remote, emit_paired_invite_received, emit_paired_invite_response,
+    profile_message, set_presence,
 };
 use protocol::AppHandle;
 
@@ -420,7 +421,20 @@ impl PairedConnectionManager {
             .await
             .context("write recognition")?;
 
+        // Refresh our profile on the peer every connect. Best-effort: an older
+        // peer can't parse it and just skips the stream.
+        send_profile(&conn, &self.identity).await;
+
         Ok(conn)
+    }
+
+    /// Sends our current profile over every live paired session.
+    pub async fn broadcast_profile(&self) {
+        let sessions: Vec<Connection> = self.sessions.read().await.values().cloned().collect();
+        for conn in sessions {
+            let identity = self.identity.clone();
+            tokio::spawn(async move { send_profile(&conn, &identity).await });
+        }
     }
 
     /// Accept bi streams on an outbound (client) control connection and handle invites.
@@ -501,6 +515,21 @@ impl PairedConnectionManager {
                     {
                         return true;
                     }
+                }
+                ControlMessage::Profile {
+                    profile_name,
+                    photo,
+                    updated_at,
+                } => {
+                    apply_peer_profile(
+                        &self.identity,
+                        &self.paired_store,
+                        &self.app_handle,
+                        &remote_id,
+                        &profile_name,
+                        photo.as_deref(),
+                        updated_at,
+                    );
                 }
                 _other => {
 
@@ -598,9 +627,12 @@ impl PairedConnectionManager {
         self.notify_waiters(key).await;
     }
 
+    /// Drops and closes the session: a forgotten peer must not keep a live
+    /// link that still carries paired privileges.
     async fn remove_session(&self, key: &str) {
-        let removed = self.sessions.write().await.remove(key).is_some();
-        if removed {
+        let removed = self.sessions.write().await.remove(key);
+        if let Some(conn) = removed {
+            conn.close(403u32.into(), b"not permitted for unpaired peer");
             set_presence(
                 &self.presence,
                 &self.app_handle,
@@ -653,6 +685,12 @@ fn close_implies_remote_unpair(err: &ConnectionError) -> bool {
         ConnectionError::ApplicationClosed(close)
             if close.reason.as_ref() == b"not permitted for unpaired peer"
     )
+}
+
+async fn send_profile(conn: &Connection, identity: &DeviceIdentity) {
+    if let Ok((mut send, _recv)) = conn.open_bi().await {
+        let _ = write_message(&mut send, &profile_message(identity)).await;
+    }
 }
 
 pub fn invite_wait_timeout() -> Duration {

@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use iroh::endpoint::Endpoint;
 use iroh::{EndpointAddr, EndpointId, TransportAddr};
-use protocol::{apply_options, AddrInfoOptions, AppHandle};
+use protocol::{apply_options, AddrInfoOptions, AppHandle, ControlMessage};
 
-use crate::device_identity::PairedDeviceStore;
+use crate::device_identity::{DeviceIdentity, PairedDeviceStore};
 
 pub fn build_control_connect_addr(
     endpoint: &Endpoint,
@@ -184,6 +184,66 @@ pub fn apply_recognition(
     let _ = paired_store.touch(&remote_id, now);
     set_presence(presence, app_handle, paired_store, &remote_id, true);
     true
+}
+
+/// The `Profile` message this device sends its paired peers.
+pub fn profile_message(identity: &DeviceIdentity) -> ControlMessage {
+    let (profile_name, photo, updated_at) = identity.profile();
+    ControlMessage::Profile {
+        profile_name,
+        photo,
+        updated_at,
+    }
+}
+
+/// Applies a paired peer's `Profile`: stores it on the peer's record and, when
+/// the peer is one of the user's own devices, adopts it if newer than ours.
+/// Invalid names or photos are dropped whole — this is a trust boundary.
+pub fn apply_peer_profile(
+    identity: &DeviceIdentity,
+    paired_store: &PairedDeviceStore,
+    app_handle: &AppHandle,
+    remote_id: &str,
+    profile_name: &str,
+    photo: Option<&str>,
+    updated_at: u64,
+) {
+    let Ok(name) = protocol::normalize_profile_name(profile_name) else {
+        return;
+    };
+    if photo.is_some_and(|p| protocol::validate_photo(p).is_err()) {
+        return;
+    }
+    let Ok(Some(device)) = paired_store.get(remote_id) else {
+        return;
+    };
+    if matches!(paired_store.update_profile(remote_id, &name, photo), Ok(Some(_))) {
+        emit_simple(app_handle, "paired-devices-changed");
+    }
+    if device.relationship == protocol::Relationship::Mine
+        && matches!(identity.adopt_synced_profile(&name, photo, updated_at), Ok(true))
+    {
+        emit_simple(app_handle, "profile-updated");
+    }
+}
+
+/// A record carrying only a peer's profile, with invalid parts dropped, for
+/// struct-update syntax when storing a pairing (`..valid_profile(..)`).
+pub fn valid_profile(profile_name: &str, photo: Option<&str>) -> protocol::PairedDevice {
+    protocol::PairedDevice {
+        profile_name: protocol::normalize_profile_name(profile_name).unwrap_or_default(),
+        photo: photo
+            .filter(|p| protocol::validate_photo(p).is_ok())
+            .map(str::to_string),
+        ..Default::default()
+    }
+}
+
+/// Emit a payload-free event (listeners just re-fetch).
+pub fn emit_simple(app_handle: &AppHandle, event: &str) {
+    if let Some(handle) = app_handle {
+        let _ = handle.emit_event(event);
+    }
 }
 
 pub fn set_presence(

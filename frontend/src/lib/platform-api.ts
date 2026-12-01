@@ -232,6 +232,8 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 		case 'get_device_info':
 			return null as T
 		case 'set_device_display_name':
+		case 'set_profile':
+		case 'set_paired_relationship':
 			return null as T
 		case 'get_pairing_ticket':
 			return null as T
@@ -275,6 +277,10 @@ function invokeWebStub<T>(cmd: string, args?: Record<string, unknown>): T {
 			throw new WebPreviewError('request_nearby_pair')
 		case 'respond_nearby_invite':
 			throw new WebPreviewError('respond_nearby_invite')
+		case 'create_invite_link':
+			throw new WebPreviewError('create_invite_link')
+		case 'accept_invite_link':
+			throw new WebPreviewError('accept_invite_link')
 		case 'toggle_context_menu':
 		case 'plugin:native-utils|select_send_document':
 		case 'plugin:native-utils|select_send_folder':

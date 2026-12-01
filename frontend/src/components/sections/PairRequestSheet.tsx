@@ -16,7 +16,7 @@ import {
 	isKnownPairedEndpoint,
 	respondNearbyInvite,
 } from '@/lib/pairing-api'
-import { IS_NEARBY_CAPABLE } from '@/lib/platform'
+import { IS_NEARBY_CAPABLE, IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { listen } from '@/lib/platform-api'
 import { useNearbyVerificationStore } from '@/store/nearby-verification-store'
 import {
@@ -30,6 +30,10 @@ type PairRequest = {
 	remote_endpoint_id: string
 	sender_name: string
 	device_type: string
+	profile_name?: string
+	photo?: string | null
+	/** `link` when they redeemed this device's invite link (no code to compare). */
+	via?: 'link'
 }
 
 /**
@@ -40,8 +44,9 @@ export function PairRequestSheet() {
 	const { t } = useTranslation()
 	const [request, setRequest] = useState<PairRequest | null>(null)
 
+	// Link requests arrive without nearby discovery, so listen wherever pairing works.
 	useEffect(() => {
-		if (!IS_NEARBY_CAPABLE) return
+		if (!IS_PAIRING_CAPABLE) return
 		let disposed = false
 		let unlisten: (() => void) | undefined
 		void listen(
@@ -71,7 +76,7 @@ export function PairRequestSheet() {
 		}
 	}, [])
 
-	if (!IS_NEARBY_CAPABLE) return null
+	if (!IS_PAIRING_CAPABLE) return null
 
 	const respond = (accepted: boolean) => {
 		if (!request) return
@@ -82,6 +87,8 @@ export function PairRequestSheet() {
 		)
 	}
 
+	const byLink = request?.via === 'link'
+	const name = request?.profile_name?.trim() || request?.sender_name || ''
 	const code = request ? shortFingerprint(request.remote_endpoint_id) : null
 	const typeLabel = request ? formatDeviceTypeLabel(request.device_type) : ''
 
@@ -101,14 +108,12 @@ export function PairRequestSheet() {
 						<>
 							<div className="flex flex-col items-center gap-2 text-center">
 								<ContactFace
-									contact={{ name: request.sender_name }}
+									contact={{ name, photo: request.photo ?? undefined }}
 									size={80}
 									showLabel={false}
 								/>
 								<div className="font-semibold">
-									{t('common:contacts.request.wantsToAdd', {
-										name: request.sender_name,
-									})}
+									{t('common:contacts.request.wantsToAdd', { name })}
 								</div>
 								{typeLabel && (
 									<div className="text-muted-foreground text-sm">
@@ -116,7 +121,11 @@ export function PairRequestSheet() {
 									</div>
 								)}
 							</div>
-							{code ? (
+							{byLink ? (
+								<p className="text-center text-muted-foreground text-sm">
+									{t('common:contacts.request.viaLink', { name })}
+								</p>
+							) : code ? (
 								<CodeCompare
 									code={code}
 									hint={t('common:contacts.request.codeHint', {

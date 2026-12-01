@@ -29,7 +29,7 @@ pub use protocol::{
     pairing_host_is_persistent, relay_fallback_policy, resolve_relay_mode_with_fallback,
     run_share_session, sanitize_folder_name, should_answer_identity, should_publish_mdns,
     should_run_background_presence, sign_challenge, unpaired_message_allowed, verify_challenge,
-    verify_relays, ControlMessage, Discoverability, DownloadToStoreResult, PairedDevice,
+    verify_relays, AddedVia, ControlMessage, Discoverability, InviteLink, Relationship, DownloadToStoreResult, PairedDevice,
     PairingStatus, PairingTicket, RelayConfigArg, RelayFallbackPolicy, RelayStatusResponse,
     ShareSessionOutcome, VerifyRelaysResponse, METADATA_ALPN,
 };

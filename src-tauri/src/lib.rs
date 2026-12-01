@@ -235,6 +235,14 @@ pub fn run() {
             request_nearby_pair,
             #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
             respond_nearby_invite,
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            set_profile,
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            set_paired_relationship,
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            create_invite_link,
+            #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+            accept_invite_link,
         ])
         .setup(|app| {
             init_logging(app.handle());

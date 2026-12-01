@@ -912,3 +912,95 @@ async fn a_recognition_refused_while_the_pairing_settles_does_not_unpair() {
         );
     }
 }
+
+/// An open pairing window admits any peer at the handshake, but an invite
+/// reply still counts only from the device the invite went to.
+///
+/// Regression: the pairing-window session emitted every `InviteResponse`.
+#[tokio::test]
+async fn a_strangers_invite_response_is_ignored_while_the_pairing_window_is_open() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    alice
+        .start_pairing_host(Some(300))
+        .await
+        .expect("open pairing window");
+
+    bob.decline_nearby_invite(&alice.endpoint_id(), false)
+        .await
+        .expect("sending the message itself must still succeed");
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        !alice.events.has_event("paired-invite-response"),
+        "alice never invited bob, so his reply must be ignored"
+    );
+}
+
+/// Unpaired messages get the same check whichever route they arrive on.
+///
+/// Regression: a pair request was served by the discoverable route but
+/// silently dropped while a pairing window was open.
+#[tokio::test]
+async fn a_pair_request_is_delivered_while_the_pairing_window_is_open() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    bob.set_discoverability(Discoverability::Everyone).await;
+    bob.start_pairing_host(Some(300))
+        .await
+        .expect("open pairing window");
+
+    alice
+        .inject_nearby_device_for_tests(&bob.endpoint_id())
+        .await;
+    let delivered = alice
+        .request_nearby_pair(&bob.endpoint_id())
+        .await
+        .expect("pair request should be delivered");
+    assert!(delivered);
+
+    common::wait_until(
+        "bob to observe alice's pair request",
+        Duration::from_secs(15),
+        || bob.events.has_event("nearby-pair-request-received"),
+    )
+    .await;
+}
+
+/// Forgetting a device must not leave it a live link with paired privileges.
+///
+/// Regression: forget only dropped the session map entry; an open inbound
+/// session kept serving the forgotten peer's invites as paired.
+#[tokio::test]
+async fn forgetting_a_device_drops_its_live_connection() {
+    let alice = common::spawn_node("alice").await;
+    let bob = common::spawn_node("bob").await;
+    alice
+        .remember_paired_device_for_tests(&bob.endpoint_id())
+        .await
+        .expect("alice commits the pairing");
+    bob.remember_paired_device_for_tests(&alice.endpoint_id())
+        .await
+        .expect("bob commits the pairing");
+
+    let conn = open_stranger_control_connection(&bob, &alice).await;
+    bob.send_recognition_for_tests(&conn)
+        .await
+        .expect("recognition should be written");
+
+    alice
+        .forget_paired(&bob.endpoint_id())
+        .await
+        .expect("forget bob");
+    // May fail if alice already closed the link — that is the fix working.
+    let _ = bob.send_invite_for_tests(&conn).await;
+
+    tokio::time::timeout(Duration::from_secs(10), conn.closed())
+        .await
+        .expect("alice must drop the forgotten device's connection");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        !alice.events.has_event("paired-invite-received"),
+        "a forgotten device's invite must not arrive as paired"
+    );
+}

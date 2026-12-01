@@ -31,7 +31,9 @@ import { useSelectionDetails } from '@/hooks/useSelectionDetails'
 import { useSender } from '@/hooks/useSender'
 import { useTranslation } from '@/i18n'
 import {
+	contactName,
 	formatDeviceTypeLabel,
+	isMyDevice,
 	isPairedDeviceActive,
 	type PairedDevice,
 } from '@/lib/pairing-api'
@@ -47,11 +49,10 @@ import { useSenderStore } from '@/store/sender-store'
 const UNDO_SECONDS = 5
 
 const toContact = (d: PairedDevice): Contact => ({
-	// engine-gap: contact name/photo — paired device display_name stands in, face = initials
-	name: d.display_name,
+	name: contactName(d),
+	photo: d.photo ?? undefined,
 	device: formatDeviceTypeLabel(d.device_type),
-	// engine-gap: mine-vs-contact — no "mine" flag, so own devices can't be shown as such
-	presence: d.online ? 'online' : 'offline',
+	presence: isMyDevice(d) ? 'mine' : d.online ? 'online' : 'offline',
 })
 
 const canSendTo = (d: PairedDevice) => d.online && isPairedDeviceActive(d)
@@ -80,13 +81,17 @@ export function SendPage() {
 	const drag = useDragDrop(handleFileSelect, handleFilesSelect)
 	const { mimeTypes, sizes } = useSelectionDetails(selectedPaths)
 
-	// engine-gap: mine-vs-contact — "own devices first" needs a flag; online first instead
+	// Own devices first, then online contacts.
 	const allDevices = usePairingDataStore((s) => s.devices)
 	const devices = useMemo(
 		() =>
 			allDevices
 				.filter(isPairedDeviceActive)
-				.sort((a, b) => Number(b.online) - Number(a.online)),
+				.sort(
+					(a, b) =>
+						Number(isMyDevice(b)) - Number(isMyDevice(a)) ||
+						Number(b.online) - Number(a.online)
+				),
 		[allDevices]
 	)
 	const byId = (id: string) => devices.find((d) => d.endpoint_id === id)
