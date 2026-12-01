@@ -5,7 +5,7 @@ import {
 	ImageIcon,
 } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ScreenShell } from '@/components/layouts/ScreenShell'
 import { TextMorph } from '@/components/motion/text-morph'
 import { type Contact, ContactFace } from '@/components/sections/ContactFace'
@@ -91,12 +91,18 @@ export function SendPage() {
 	)
 	const byId = (id: string) => devices.find((d) => d.endpoint_id === id)
 
-	const [picked, setPicked] = useState<string[]>([])
+	// "Send to <contact>" arrives with that contact's endpoint id in route state.
+	const sendTo = (useLocation().state as { sendTo?: string } | null)?.sendTo
+	const [picked, setPicked] = useState<string[]>(() =>
+		sendTo && selectedPaths.length ? [sendTo] : []
+	)
 	/** Who the current send goes to; null = not sending to contacts. */
 	const [recipients, setRecipients] = useState<string[] | null>(null)
 	const [results, setResults] = useState<Record<string, boolean>>({})
 	const [linkOpen, setLinkOpen] = useState(false)
-	const [faceFirst, setFaceFirst] = useState<string | null>(null)
+	const [faceFirst, setFaceFirst] = useState<string | null>(() =>
+		sendTo && !selectedPaths.length ? sendTo : null
+	)
 	const [undo, setUndo] = useState<{ id: string; left: number } | null>(null)
 	const [unfinished, setUnfinished] = useState<TransferRecord | null>(null)
 	const invitedFor = useRef<string | null>(null)

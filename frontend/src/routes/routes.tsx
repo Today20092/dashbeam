@@ -12,11 +12,10 @@ import { SettingsPage2 } from './settings-v2'
 
 function ContactsRoute() {
 	const navigate = useNavigate()
-	// shortcut: Send to <contact> opens Send without preselecting them; pass the id via route state when SendPage reads it.
 	return (
 		<ContactsPage
 			onOpenMe={() => navigate('/me')}
-			onSend={() => navigate('/')}
+			onSend={(sendTo) => navigate('/', { state: { sendTo } })}
 		/>
 	)
 }
