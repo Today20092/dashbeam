@@ -1840,6 +1840,9 @@ impl NodeService {
             }
         };
 
+        // Added before writing so a fast receiver isn't refused; undone below
+        // if the invite never went out.
+        let was_recipient = self.served_share.is_recipient(&remote);
         let invite = ControlMessage::Invite {
             blob_ticket: blob_ticket.to_string(),
             file_count,
@@ -1848,7 +1851,9 @@ impl NodeService {
             node_ticket: self.node_ticket_for(blob_ticket, remote).await,
         };
         if let Err(err) = write_message(&mut send, &invite).await {
-
+            if !was_recipient {
+                self.served_share.revoke(&remote);
+            }
             return Err(err).context("write Invite message");
         }
 
