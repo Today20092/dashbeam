@@ -1184,6 +1184,17 @@ impl NodeService {
         endpoint.network_change().await;
     }
 
+    /// The control endpoint, when `ticket` points at a paired peer's control
+    /// endpoint, so the transfer reuses the warm connection. `None` for any
+    /// other ticket: dialing a stranger from here would reveal our identity.
+    pub async fn transfer_endpoint(&self, ticket: &str) -> Option<Endpoint> {
+        let ticket = iroh_blobs::ticket::BlobTicket::from_str(ticket).ok()?;
+        if !self.access.read().await.allowed.contains(&ticket.addr().id) {
+            return None;
+        }
+        Some(self.runtime.lock().await.endpoint.clone())
+    }
+
     /// Also serve `share` from the control endpoint, to paired peers and
     /// Nearby invitees only (see `PairedOnlyHook::may_transfer`). Serving
     /// stops when the guard drops.

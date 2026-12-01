@@ -33,18 +33,22 @@ pub async fn download(
     app_handle: AppHandle,
     cancel_rx: tokio::sync::oneshot::Receiver<()>,
 ) -> anyhow::Result<ReceiveResult> {
-    download_with_conflict_choice(ticket_str, options, app_handle, cancel_rx, None).await
+    download_with_conflict_choice(ticket_str, options, app_handle, cancel_rx, None, None).await
 }
 
 /// Like [`download`], but when names are taken at the destination it emits
 /// `receive-conflicts-pending` and waits on `conflict_choice` before writing.
 /// No answer (dropped sender or timeout) keeps both.
+///
+/// `node_endpoint` (from `NodeService::transfer_endpoint`) downloads over the
+/// node's warm control connection to a paired sender; it is left open.
 pub async fn download_with_conflict_choice(
     ticket_str: String,
     options: ReceiveOptions,
     app_handle: AppHandle,
     cancel_rx: tokio::sync::oneshot::Receiver<()>,
     mut conflict_choice: Option<tokio::sync::oneshot::Receiver<ConflictPolicy>>,
+    node_endpoint: Option<Endpoint>,
 ) -> anyhow::Result<ReceiveResult> {
     let ticket = BlobTicket::from_str(&ticket_str)?;
     let addr = ticket.addr().clone();
@@ -83,7 +87,17 @@ pub async fn download_with_conflict_choice(
         builder = builder.bind_addr(addr)?;
     }
 
-    let endpoint = builder.bind().await?;
+    let owns_endpoint = node_endpoint.is_none();
+    let endpoint = match node_endpoint {
+        Some(endpoint) => endpoint,
+        None => builder.bind().await?,
+    };
+    let endpoint_ref = &endpoint;
+    let close_endpoint = move || async move {
+        if owns_endpoint {
+            endpoint_ref.close().await;
+        }
+    };
     let output_dir = options
         .output_dir
         .clone()
@@ -176,12 +190,12 @@ pub async fn download_with_conflict_choice(
                 cleanup_guard.disarm();
             }
             db2.shutdown().await?;
-            endpoint.close().await;
+            close_endpoint().await;
             anyhow::bail!("cancelled");
         }
     } {
         Ok(values) => {
-            endpoint.close().await;
+            close_endpoint().await;
             // Release the store's files before the guard deletes the directory;
             // Windows cannot remove files that are still open.
             if let Err(e) = db2.shutdown().await {
@@ -191,7 +205,7 @@ pub async fn download_with_conflict_choice(
         }
         Err(e) => {
             tracing::error!("Download operation failed: {e}");
-            endpoint.close().await;
+            close_endpoint().await;
             if keep_for_resume() {
                 cleanup_guard.disarm();
             }

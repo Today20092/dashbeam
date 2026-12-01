@@ -5,8 +5,11 @@
 mod common;
 
 use common::{spawn_node, spawn_paired_nodes, TestFixture};
-use engine::{start_share_items, Discoverability, SendOptions};
+use engine::{start_share_items, Discoverability, FileMetadata, ReceiveOptions, SendOptions};
 use iroh::endpoint::{Connection, ConnectionError};
+use iroh::EndpointAddr;
+use iroh_blobs::ticket::BlobTicket;
+use std::str::FromStr;
 use std::time::Duration;
 
 /// A refused peer's connection is closed with 403 right after the handshake;
@@ -58,4 +61,62 @@ async fn only_paired_peers_reach_the_served_share() {
             "paired peer refused on {name}"
         );
     }
+}
+
+/// A ticket for the sender's control endpoint and the given share.
+fn control_ticket(sender_id: &str, share_ticket: &str) -> String {
+    let ticket = BlobTicket::from_str(share_ticket).expect("share ticket");
+    let id = iroh::EndpointId::from_str(sender_id).expect("sender id");
+    BlobTicket::new(EndpointAddr::new(id), ticket.hash(), ticket.format()).to_string()
+}
+
+/// A paired receiver fetches metadata and the payload over its node's
+/// endpoint, which stays open afterwards. QR tickets keep fresh endpoints.
+#[tokio::test]
+async fn a_paired_peer_downloads_over_the_control_endpoint() {
+    let (alice, bob) = spawn_paired_nodes().await;
+    let fixture = TestFixture::new();
+    let file = fixture.create_file("a.txt", b"over the warm path");
+    let metadata = FileMetadata {
+        file_name: "a.txt".into(),
+        item_count: 1,
+        size: 18,
+        thumbnail: None,
+        mime_type: Some("text/plain".into()),
+        items: None,
+    };
+    let share = start_share_items(vec![file], SendOptions::default(), &None, Some(metadata))
+        .await
+        .expect("share");
+    let _served = alice.serve_share(&share);
+
+    assert!(
+        bob.transfer_endpoint(&share.ticket).await.is_none(),
+        "a per-share ticket must not get the node endpoint"
+    );
+    let ticket = control_ticket(&alice.endpoint_id(), &share.ticket);
+    let endpoint = bob.transfer_endpoint(&ticket).await.expect("paired sender");
+    let addr = BlobTicket::from_str(&ticket).unwrap().addr().clone();
+    let fetched = engine::fetch_metadata_on(&endpoint, addr)
+        .await
+        .expect("metadata over the control endpoint");
+    assert_eq!(fetched.file_name, "a.txt");
+
+    let out = fixture.output_dir();
+    let (_cancel, cancel_rx) = common::no_cancel();
+    engine::download_with_conflict_choice(
+        ticket,
+        ReceiveOptions {
+            output_dir: Some(out.clone()),
+            ..Default::default()
+        },
+        None,
+        cancel_rx,
+        None,
+        Some(endpoint.clone()),
+    )
+    .await
+    .expect("download over the control endpoint");
+    assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"over the warm path");
+    assert!(!endpoint.is_closed(), "the node endpoint stays open");
 }

@@ -371,9 +371,24 @@ pub async fn fetch_ticket_metadata(
     ticket: String,
     relay: Option<RelayConfigArg>,
     discovery: Option<DiscoveryConfigArg>,
+    state: State<'_, AppStateMutex>,
 ) -> Result<FileMetadata, String> {
     let ticket_len = ticket.len();
     tracing::info!(ticket_len, "fetch_ticket_metadata called");
+
+    // A paired sender's control-endpoint ticket: ask over the warm connection.
+    if let Some(node) = app_state_node(&state).await {
+        if let Some(endpoint) = node.transfer_endpoint(&ticket).await {
+            let addr = ticket
+                .parse::<iroh_blobs::ticket::BlobTicket>()
+                .map_err(|e| e.to_string())?
+                .addr()
+                .clone();
+            return engine::fetch_metadata_on(&endpoint, addr)
+                .await
+                .map_err(|e| format!("Failed to fetch metadata: {}", e));
+        }
+    }
 
     let (relay_mode, _) = resolve_relay_mode_with_fallback(relay).await?;
     let discovery_mode = build_discovery_mode(discovery)?;
@@ -524,10 +539,15 @@ pub async fn receive_file(
         // The sender's endpoint id rides in the ticket, so the peer is known before
         // the connection exists. `resumable_store_path` is set at open, not finalize
         // — a crash never reaches finalize, stranding the partial store.
-        let sender_peer = sender_peer_from_ticket(&ticket, &app_state_node(&state).await);
-        Ok::<_, String>((relay_mode, fell_back_to_public, sender_peer))
+        let node = app_state_node(&state).await;
+        let sender_peer = sender_peer_from_ticket(&ticket, &node);
+        let node_endpoint = match &node {
+            Some(node) => node.transfer_endpoint(&ticket).await,
+            None => None,
+        };
+        Ok::<_, String>((relay_mode, fell_back_to_public, sender_peer, node_endpoint))
     };
-    let (relay_mode, fell_back_to_public, sender_peer) = tokio::select! {
+    let (relay_mode, fell_back_to_public, sender_peer, node_endpoint) = tokio::select! {
         biased;
         _ = &mut cancel_rx => return Err("cancelled".to_string()),
         prepared = setup => prepared?,
@@ -582,9 +602,15 @@ pub async fn receive_file(
     let conflict_choice = state.lock().await.sessions.arm_conflict_choice();
     #[cfg(target_os = "android")]
     let conflict_choice = None;
-    let result =
-        engine::download_with_conflict_choice(ticket, options, boxed_handle, cancel_rx, conflict_choice)
-            .await;
+    let result = engine::download_with_conflict_choice(
+        ticket,
+        options,
+        boxed_handle,
+        cancel_rx,
+        conflict_choice,
+        node_endpoint,
+    )
+    .await;
 
     // Success deletes the store automatically (armed guard). A cancel or
     // a network error keeps the partial for same-session retry, so record

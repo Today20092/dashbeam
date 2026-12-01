@@ -311,7 +311,17 @@ pub async fn fetch_metadata(
     }
 
     let endpoint = builder.bind().await?;
+    let result = fetch_metadata_on(&endpoint, addr).await;
+    endpoint.close().await;
+    result
+}
 
+/// Like [`fetch_metadata`], over an endpoint the caller owns and keeps open,
+/// such as the node's control endpoint for a paired sender.
+pub async fn fetch_metadata_on(
+    endpoint: &Endpoint,
+    addr: iroh::EndpointAddr,
+) -> anyhow::Result<FileMetadata> {
     // Attempt connection and metadata fetch up to 3 times
     let mut attempt_plan: Vec<(usize, &'static str, iroh::EndpointAddr)> = vec![
         (1, "default", addr.clone()),
@@ -383,7 +393,6 @@ pub async fn fetch_metadata(
                     size = metadata.size,
                     "fetch_metadata: received metadata"
                 );
-                endpoint.close().await;
                 return Ok(metadata);
             }
             Err(err) => {
@@ -403,8 +412,6 @@ pub async fn fetch_metadata(
             }
         }
     }
-
-    endpoint.close().await;
 
     if !attempt_errors.is_empty() {
         let failure_summary = attempt_errors
