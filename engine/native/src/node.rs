@@ -2511,8 +2511,8 @@ async fn build_runtime(
             builder
         }
         DiscoveryModeOption::Default => {
+            // N0 already publishes and resolves via n0's DNS.
             protocol::with_system_ca_if_custom(Endpoint::builder(presets::N0), custom_infra)
-                .address_lookup(PkarrPublisher::n0_dns())
         }
     };
 
