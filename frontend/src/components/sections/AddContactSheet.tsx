@@ -1,7 +1,5 @@
 import { LinkIcon, QrCodeIcon, WifiHighIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
-import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
 import { Button } from '@/components/ui/button'
 import {
 	Drawer,
@@ -15,7 +13,14 @@ import { Input } from '@/components/ui/input'
 import { toastManager } from '@/components/ui/toast'
 import type { usePairing } from '@/hooks/usePairing'
 import { useTranslation } from '@/i18n'
-import { formatDeviceTypeLabel, requestNearbyPair } from '@/lib/pairing-api'
+import {
+	acceptInviteLink,
+	contactName,
+	createInviteLink,
+	formatDeviceTypeLabel,
+	requestNearbyPair,
+	setPairedRelationship,
+} from '@/lib/pairing-api'
 import { IS_NEARBY_CAPABLE } from '@/lib/platform'
 import { copyTextToClipboard } from '@/lib/utils'
 import { startNearbyListeners, useNearbyStore } from '@/store/nearby-store'
@@ -25,25 +30,6 @@ import { ContactList } from './ContactList'
 import { SettingsList } from './SettingsList'
 import { ShareLink } from './ShareLink'
 import { StatusNotice } from './StatusNotice'
-
-// engine-gap: the engine has no mine-vs-contact relationship; this local list is UI-only.
-export const useMyDevicesStore = create<{
-	ids: string[]
-	setMine: (id: string, mine: boolean) => void
-}>()(
-	persist(
-		(set) => ({
-			ids: [],
-			setMine: (id, mine) =>
-				set((s) => ({
-					ids: mine
-						? [...new Set([...s.ids, id])]
-						: s.ids.filter((x) => x !== id),
-				})),
-		}),
-		{ name: 'dashbeam-my-devices' }
-	)
-)
 
 type Pairing = ReturnType<typeof usePairing>
 type Tab = 'qr' | 'nearby' | 'link'
@@ -65,8 +51,8 @@ export function AddContactSheet({
 	const [joinCode, setJoinCode] = useState('')
 	const [added, setAdded] = useState<string | null>(null)
 	const known = useRef<Set<string> | null>(null)
-	const setMine = useMyDevicesStore((s) => s.setMine)
-	const { devices, openHostPairing, trustDevice, hostExpiresIn } = pairing
+	const { devices, openHostPairing, trustDevice, hostExpiresIn, refreshDevices } =
+		pairing
 
 	// Joining needs the host window open; open it while the sheet is up.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: snapshot only when the sheet opens
@@ -94,17 +80,19 @@ export function AddContactSheet({
 		known.current.add(fresh.endpoint_id)
 		setAdded(fresh.endpoint_id)
 		if (mine) {
-			setMine(fresh.endpoint_id, true)
+			void setPairedRelationship(fresh.endpoint_id, 'mine')
+				.then(() => refreshDevices())
+				.catch(() => {})
 			void trustDevice(fresh.endpoint_id, true).catch(() => {})
 		}
-	}, [devices, mine, setMine, trustDevice])
+	}, [devices, mine, refreshDevices, trustDevice])
 
 	const code = pairing.pairingCode ?? pairing.pairingTicket
 	const addedDevice = devices.find((d) => d.endpoint_id === added)
 
-	const copy = () => {
-		if (!code) return
-		void copyTextToClipboard(code).then(() =>
+	const copy = (text: string | null = code) => {
+		if (!text) return
+		void copyTextToClipboard(text).then(() =>
 			toastManager.add({
 				title: t('common:contacts.add.copied'),
 				type: 'success',
@@ -130,7 +118,7 @@ export function AddContactSheet({
 				// ShareLink's Copy button has no handler prop; catch its click here.
 				<div
 					onClick={(e) =>
-						(e.target as HTMLElement).closest('button') ? copy() : undefined
+						(e.target as HTMLElement).closest('button') ? copy(code) : undefined
 					}
 				>
 					<ShareLink
@@ -182,7 +170,7 @@ export function AddContactSheet({
 									mine
 										? 'common:contacts.add.deviceAdded'
 										: 'common:contacts.add.added',
-									{ name: addedDevice.display_name }
+									{ name: contactName(addedDevice) }
 								)
 							: t(
 									mine
@@ -197,7 +185,8 @@ export function AddContactSheet({
 							<div className="flex justify-center py-2">
 								<ContactFace
 									contact={{
-										name: addedDevice.display_name,
+										name: contactName(addedDevice),
+										photo: addedDevice.photo ?? undefined,
 										device: formatDeviceTypeLabel(addedDevice.device_type),
 										presence: addedDevice.online ? 'online' : 'offline',
 									}}
@@ -228,13 +217,7 @@ export function AddContactSheet({
 								<NearbyTab onSent={() => onOpenChange(false)} />
 							)}
 							{tab === 'link' && (
-								// engine-gap: one-time 10-minute link invites with mutual accept
-								<StatusNotice
-									tone="info"
-									title={t('common:contacts.add.linkUnavailable')}
-								>
-									{t('common:contacts.add.linkUnavailableBody')}
-								</StatusNotice>
+								<LinkTab copy={copy} onSent={() => onOpenChange(false)} />
 							)}
 						</>
 					)}
@@ -273,6 +256,99 @@ function AddTabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
 				</button>
 			))}
 		</div>
+	)
+}
+
+/** One-time 10-minute invite links; both sides confirm before pairing. */
+function LinkTab({
+	copy,
+	onSent,
+}: {
+	copy: (text: string) => void
+	onSent: () => void
+}) {
+	const { t } = useTranslation()
+	const [link, setLink] = useState<string | null>(null)
+	const [paste, setPaste] = useState('')
+	const [busy, setBusy] = useState(false)
+
+	const create = async () => {
+		setBusy(true)
+		try {
+			setLink(await createInviteLink())
+		} catch {
+			toastManager.add({ title: t('common:contacts.failed'), type: 'error' })
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	const accept = async () => {
+		setBusy(true)
+		try {
+			if (!(await acceptInviteLink(paste.trim())))
+				throw new Error(t('common:contacts.add.linkUnreachable'))
+			toastManager.add({
+				title: t('common:contacts.add.linkSent'),
+				type: 'success',
+			})
+			setPaste('')
+			onSent()
+		} catch (error) {
+			toastManager.add({
+				title: t('common:contacts.add.linkFailed'),
+				description: error instanceof Error ? error.message : String(error),
+				type: 'error',
+			})
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	return (
+		<>
+			{link ? (
+				<div
+					onClick={(e) =>
+						(e.target as HTMLElement).closest('button') ? copy(link) : undefined
+					}
+				>
+					<ShareLink url={link} note={t('common:contacts.add.linkNote')} />
+				</div>
+			) : (
+				<Button
+					className="rounded-full"
+					disabled={busy}
+					onClick={() => void create()}
+				>
+					{t('common:contacts.add.createLink')}
+				</Button>
+			)}
+			<form
+				className="flex gap-2"
+				onSubmit={(e) => {
+					e.preventDefault()
+					void accept()
+				}}
+			>
+				<Input
+					className="rounded-full"
+					value={paste}
+					onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+						setPaste(e.target.value)
+					}
+					placeholder={t('common:contacts.add.pasteLink')}
+					aria-label={t('common:contacts.add.pasteLink')}
+				/>
+				<Button
+					type="submit"
+					className="rounded-full"
+					disabled={!paste.trim() || busy}
+				>
+					{t('common:contacts.add.join')}
+				</Button>
+			</form>
+		</>
 	)
 }
 

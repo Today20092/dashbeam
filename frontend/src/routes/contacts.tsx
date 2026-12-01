@@ -1,9 +1,6 @@
 import { useState } from 'react'
 import { ScreenShell } from '@/components/layouts/ScreenShell'
-import {
-	AddContactSheet,
-	useMyDevicesStore,
-} from '@/components/sections/AddContactSheet'
+import { AddContactSheet } from '@/components/sections/AddContactSheet'
 import { type Contact, ContactFace } from '@/components/sections/ContactFace'
 import { ContactList, type ContactRow } from '@/components/sections/ContactList'
 import { SettingsList } from '@/components/sections/SettingsList'
@@ -13,15 +10,19 @@ import { toastManager } from '@/components/ui/toast'
 import { usePairing } from '@/hooks/usePairing'
 import { useTranslation } from '@/i18n'
 import {
+	contactName,
 	formatDeviceTypeLabel,
+	isMyDevice,
 	type PairedDevice,
+	setPairedRelationship,
 	sortPairedDevicesForList,
 } from '@/lib/pairing-api'
 
 type T = ReturnType<typeof useTranslation>['t']
 
 export const toContact = (d: PairedDevice, mine = false): Contact => ({
-	name: d.display_name,
+	name: contactName(d),
+	photo: d.photo ?? undefined,
 	device: formatDeviceTypeLabel(d.device_type) || undefined,
 	presence: mine ? 'mine' : d.online ? 'online' : 'offline',
 })
@@ -53,15 +54,16 @@ export function ContactsPage({
 } = {}) {
 	const { t } = useTranslation()
 	const pairing = usePairing()
-	const myIds = useMyDevicesStore((s) => s.ids)
 	const [openId, setOpenId] = useState<string | null>(null)
 	const [adding, setAdding] = useState<null | 'contact' | 'device'>(null)
 
 	const sorted = sortPairedDevicesForList(pairing.devices)
-	const mine = sorted.filter((d) => myIds.includes(d.endpoint_id))
-	const people = sorted.filter((d) => !myIds.includes(d.endpoint_id))
+	const mine = sorted.filter(isMyDevice)
+	const people = sorted.filter((d) => !isMyDevice(d))
 	const open = pairing.devices.find((d) => d.endpoint_id === openId)
-	const myName = pairing.thisDevice?.display_name ?? ''
+	const me = pairing.thisDevice
+	const myName = me?.profile_name?.trim() || me?.display_name || ''
+	const myPhoto = me?.photo ?? undefined
 
 	const row = (d: PairedDevice, isMine: boolean): ContactRow => ({
 		contact: toContact(d),
@@ -113,7 +115,7 @@ export function ContactsPage({
 			>
 				<section className="flex flex-col items-center gap-2 py-10 text-center">
 					<ContactFace
-						contact={{ name: myName || '?', presence: 'mine' }}
+						contact={{ name: myName || '?', photo: myPhoto, presence: 'mine' }}
 						size={72}
 						showLabel={false}
 					/>
@@ -136,7 +138,7 @@ export function ContactsPage({
 				className="-mx-2 flex items-center gap-3 rounded-2xl p-2 text-left hover:bg-muted/60"
 			>
 				<ContactFace
-					contact={{ name: myName || '?', presence: 'mine' }}
+					contact={{ name: myName || '?', photo: myPhoto, presence: 'mine' }}
 					size={52}
 					showLabel={false}
 				/>
@@ -184,8 +186,12 @@ export function ContactDetailPage({
 	onSend?: (endpointId: string) => void
 }) {
 	const { t } = useTranslation()
-	const isMine = useMyDevicesStore((s) => s.ids.includes(device.endpoint_id))
-	const setMine = useMyDevicesStore((s) => s.setMine)
+	const isMine = isMyDevice(device)
+	const name_ = contactName(device)
+	const setMine = (mine: boolean) =>
+		void setPairedRelationship(device.endpoint_id, mine ? 'mine' : 'contact')
+			.then(() => pairing.refreshDevices())
+			.catch(fail)
 	const [editing, setEditing] = useState(false)
 	const [name, setName] = useState(device.display_name)
 	const [removing, setRemoving] = useState(false)
@@ -203,7 +209,6 @@ export function ContactDetailPage({
 		setRemoving(true)
 		try {
 			await pairing.forget(device.endpoint_id)
-			setMine(device.endpoint_id, false)
 			onBack()
 		} catch {
 			fail()
@@ -213,23 +218,30 @@ export function ContactDetailPage({
 
 	return (
 		<ScreenShell
-			title={`${device.display_name} · ${formatDeviceTypeLabel(device.device_type)}`}
+			title={`${name_} · ${formatDeviceTypeLabel(device.device_type)}`}
 			back={onBack}
 			nav="contacts"
 			action={
 				onSend && (
 					<Button size="lg" onClick={() => onSend(device.endpoint_id)}>
-						{t('common:contacts.sendTo', { name: device.display_name })}
+						{t('common:contacts.sendTo', { name: name_ })}
 					</Button>
 				)
 			}
 		>
 			<div className="flex flex-col items-center gap-1 py-2">
 				<ContactFace contact={toContact(device)} size={88} showLabel={false} />
-				<div className="font-semibold text-lg">{device.display_name}</div>
+				<div className="font-semibold text-lg">{name_}</div>
 				<div className="text-muted-foreground text-xs">
 					{presenceLabel(device, t)}
+					{device.added_via === 'link' &&
+						` · ${t('common:contacts.addedByLink')}`}
 				</div>
+				{device.pairing_status === 'unpaired-remotely' && (
+					<div className="text-center text-muted-foreground text-xs">
+						{t('common:contacts.notAccepting', { name: name_ })}
+					</div>
+				)}
 			</div>
 			{editing ? (
 				<form
@@ -261,11 +273,14 @@ export function ContactDetailPage({
 						value: device.display_name,
 						onClick: () => setEditing(true),
 					},
-					// engine-gap: local photo override; faces are initials for now
 					{
 						kind: 'value',
 						label: t('common:contacts.photo'),
-						value: t('common:contacts.initials'),
+						value: t(
+							device.photo
+								? 'common:contacts.photoFromContact'
+								: 'common:contacts.initials'
+						),
 					},
 					{
 						kind: 'toggle',
@@ -279,7 +294,7 @@ export function ContactDetailPage({
 						label: t('common:contacts.isMyDevice'),
 						description: t('common:contacts.isMyDeviceHint'),
 						on: isMine,
-						onChange: (on) => setMine(device.endpoint_id, on),
+						onChange: (on) => setMine(on),
 					},
 				]}
 			/>

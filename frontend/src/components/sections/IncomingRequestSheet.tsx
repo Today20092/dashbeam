@@ -10,11 +10,12 @@ import {
 } from '@/components/ui/drawer'
 import { toastManager } from '@/components/ui/toast'
 import { useTranslation } from '@/i18n'
-import { respondPairedInvite } from '@/lib/pairing-api'
+import { contactName, respondPairedInvite } from '@/lib/pairing-api'
 import { IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { formatReceiveSavePath } from '@/lib/receive-save-path'
 import { formatFileSize } from '@/lib/utils'
 import { usePairedInviteStore } from '@/store/paired-invite-store'
+import { usePairingDataStore } from '@/store/pairing-data-store'
 import { useReceiverActionsStore } from '@/store/receiver-actions-store'
 import { ContactFace } from './ContactFace'
 
@@ -33,6 +34,14 @@ export function IncomingRequestSheet() {
 		(s) => s.acceptPairedInvite
 	)
 	const savePath = useReceiverActionsStore((s) => s.savePath)
+	const sender = usePairingDataStore((s) =>
+		s.devices.find(
+			(d) =>
+				d.endpoint_id.toLowerCase() ===
+				invite?.remote_endpoint_id.toLowerCase()
+		)
+	)
+	const senderName = sender ? contactName(sender) : (invite?.sender_name ?? '')
 
 	const respond = async (accepted: boolean) => {
 		const current = usePairedInviteStore.getState().invite
@@ -70,17 +79,17 @@ export function IncomingRequestSheet() {
 			<DrawerPopup showBar>
 				<DrawerHeader>
 					<DrawerTitle>
-						{t('common:incomingRequest.title', {
-							name: invite?.sender_name ?? '',
-						})}
+						{t('common:incomingRequest.title', { name: senderName })}
 					</DrawerTitle>
 				</DrawerHeader>
 				<DrawerPanel>
 					{invite && (
 						<div className="flex items-center gap-3">
-							{/* engine-gap: sender photo and profile name; the device name stands in. */}
 							<ContactFace
-								contact={{ name: invite.sender_name }}
+								contact={{
+									name: senderName,
+									photo: sender?.photo ?? undefined,
+								}}
 								size={56}
 								showLabel={false}
 							/>

@@ -12,14 +12,23 @@ import { listPairedDevices } from '@/lib/pairing-api'
 import { IS_ANDROID, IS_IOS, IS_PAIRING_CAPABLE } from '@/lib/platform'
 import { listen, revealItemInDir } from '@/lib/platform-api'
 import { formatReceiveSavePath } from '@/lib/receive-save-path'
-import { resolvePeerLabel, type TransferRecord } from '@/lib/transfer-history'
+import {
+	findPeerDevice,
+	resolvePeerLabel,
+	type TransferRecord,
+} from '@/lib/transfer-history'
 import {
 	listTransferHistory,
 	transferOpenTarget,
 } from '@/lib/transfer-history-api'
 import { openDownloadFolder, openDownloadTarget } from '@/plugins/nativeUtils'
 
-type KnownDevice = { endpoint_id: string; display_name: string }
+type KnownDevice = {
+	endpoint_id: string
+	display_name: string
+	profile_name?: string
+	photo?: string | null
+}
 
 const tones = {
 	completed: 'success',
@@ -108,7 +117,6 @@ export function HistoryPage2() {
 		for (const rec of records) {
 			const at = new Date(rec.startedAt)
 			const day = at.toLocaleDateString(undefined, { dateStyle: 'medium' })
-			// engine-gap: sender photo and profile name; the device name stands in.
 			const name =
 				rec.peerCount > 1
 					? t('common:history.row.devices', { count: rec.peerCount })
@@ -121,7 +129,14 @@ export function HistoryPage2() {
 					rec.itemCount > 1
 						? `${rec.rootName} + ${rec.itemCount - 1}`
 						: rec.rootName || t('common:history.row.unknownItem'),
-				who: { name, device: rec.peer?.deviceType },
+				who: {
+					name,
+					device: rec.peer?.deviceType,
+					photo:
+						rec.peerCount > 1
+							? undefined
+							: (findPeerDevice(rec, devices)?.photo ?? undefined),
+				},
 				when: at.toLocaleTimeString(undefined, { timeStyle: 'short' }),
 				status: t(`common:history.status.${rec.status}`),
 				tone: tones[rec.status],

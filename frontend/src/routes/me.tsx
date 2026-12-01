@@ -1,9 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ScreenShell } from '@/components/layouts/ScreenShell'
-import {
-	AddContactSheet,
-	useMyDevicesStore,
-} from '@/components/sections/AddContactSheet'
+import { AddContactSheet } from '@/components/sections/AddContactSheet'
 import { ContactFace } from '@/components/sections/ContactFace'
 import { ContactList } from '@/components/sections/ContactList'
 import { Button } from '@/components/ui/button'
@@ -11,27 +8,48 @@ import { Input } from '@/components/ui/input'
 import { toastManager } from '@/components/ui/toast'
 import { usePairing } from '@/hooks/usePairing'
 import { useTranslation } from '@/i18n'
-import { formatDeviceTypeLabel } from '@/lib/pairing-api'
+import {
+	formatDeviceTypeLabel,
+	isMyDevice,
+	setProfile,
+} from '@/lib/pairing-api'
+import { toProfilePhoto } from '@/lib/profile-photo'
 import { presenceLabel, toContact } from './contacts'
 
 /** My profile: name, photo, my devices, Add device. */
 export function MePage({ onBack }: { onBack?: () => void } = {}) {
 	const { t } = useTranslation()
 	const pairing = usePairing()
-	const myIds = useMyDevicesStore((s) => s.ids)
 	const [adding, setAdding] = useState(false)
 	const [editing, setEditing] = useState(false)
 	const [name, setName] = useState('')
+	const photoInput = useRef<HTMLInputElement>(null)
 	const me = pairing.thisDevice
-	const myName = me?.display_name ?? ''
-	const mine = pairing.devices.filter((d) => myIds.includes(d.endpoint_id))
+	// The person name syncs to own devices and shows to contacts.
+	const myName = me?.profile_name?.trim() || me?.display_name || ''
+	const myPhoto = me?.photo ?? undefined
+	const mine = pairing.devices.filter(isMyDevice)
 
-	// engine-gap: this is the device's display name; the engine has no person name or profile sync.
+	const saveProfile = async (profileName: string, photo: string | null) => {
+		try {
+			await setProfile(profileName, photo)
+			await pairing.refreshThisDevice()
+		} catch {
+			toastManager.add({ title: t('common:contacts.failed'), type: 'error' })
+		}
+	}
+
 	const save = async () => {
 		setEditing(false)
 		if (!name.trim() || name === myName) return
+		await saveProfile(name.trim(), me?.photo ?? null)
+	}
+
+	const pickPhoto = async (file: File | undefined) => {
+		if (!file) return
 		try {
-			await pairing.renameThisDevice(name.trim())
+			const photo = await toProfilePhoto(file)
+			await saveProfile(me?.profile_name ?? '', photo)
 		} catch {
 			toastManager.add({ title: t('common:contacts.failed'), type: 'error' })
 		}
@@ -50,7 +68,7 @@ export function MePage({ onBack }: { onBack?: () => void } = {}) {
 		>
 			<div className="flex flex-col items-center gap-2 py-2">
 				<ContactFace
-					contact={{ name: myName || '?', presence: 'mine' }}
+					contact={{ name: myName || '?', photo: myPhoto, presence: 'mine' }}
 					size={88}
 					showLabel={false}
 				/>
@@ -92,10 +110,39 @@ export function MePage({ onBack }: { onBack?: () => void } = {}) {
 						</Button>
 					</>
 				)}
-				{/* engine-gap: profile photo */}
-				<Button size="xs" variant="ghost" className="rounded-full" disabled>
-					{t('common:contacts.addPhotoSoon')}
-				</Button>
+				<input
+					ref={photoInput}
+					type="file"
+					accept="image/*"
+					hidden
+					onChange={(e) => {
+						void pickPhoto(e.target.files?.[0])
+						e.target.value = ''
+					}}
+				/>
+				<div className="flex gap-1">
+					<Button
+						size="xs"
+						variant="ghost"
+						className="rounded-full"
+						disabled={!me}
+						onClick={() => photoInput.current?.click()}
+					>
+						{t(
+							myPhoto ? 'common:contacts.changePhoto' : 'common:contacts.addPhoto'
+						)}
+					</Button>
+					{myPhoto && (
+						<Button
+							size="xs"
+							variant="ghost"
+							className="rounded-full"
+							onClick={() => void saveProfile(me?.profile_name ?? '', null)}
+						>
+							{t('common:contacts.removePhoto')}
+						</Button>
+					)}
+				</div>
 				<p className="text-center text-muted-foreground text-xs">
 					{t('common:contacts.onlyContactsSee')}
 				</p>
@@ -108,6 +155,7 @@ export function MePage({ onBack }: { onBack?: () => void } = {}) {
 								{
 									contact: {
 										name: myName,
+										photo: myPhoto,
 										device: formatDeviceTypeLabel(me.device_type),
 										presence: 'mine' as const,
 									},
