@@ -18,7 +18,8 @@ use protocol::{
     should_answer_identity, should_publish_mdns, sign_challenge, unpaired_message_allowed,
     verify_challenge, write_message, AddrInfoOptions, AppHandle, ControlMessage, Discoverability,
     DiscoveryModeOption, InviteLink, InviteResponse, PairedDevice, PairingStatus, RememberVote,
-    AddedVia, Relationship, CONTROL_ALPN, INVITE_LINK_TTL_SECS, PRESENCE_CONNECT_TIMEOUT_SECS,
+    AddedVia, Relationship, CONTROL_ALPN, INVITE_LINK_TTL_SECS, METADATA_ALPN,
+    PRESENCE_CONNECT_TIMEOUT_SECS,
 };
 use tokio::sync::{mpsc, Mutex, RwLock};
 use tokio::task::JoinHandle;
@@ -97,15 +98,48 @@ struct PairedOnlyHook {
     pending_nearby_invites: Arc<RwLock<HashMap<String, PendingNearbyInvite>>>,
 }
 
+impl PairedOnlyHook {
+    /// Who may pull files from the control endpoint: paired peers and Nearby
+    /// devices we invited. Not the pairing window, invite links or `Everyone`:
+    /// those admit strangers to the control ALPN only.
+    async fn may_transfer(&self, remote: &EndpointId) -> bool {
+        let remote_id = remote.to_string();
+        if self.blocked.read().await.contains(&remote_id) {
+            return false;
+        }
+        if self.access.read().await.allowed.contains(remote) {
+            return true;
+        }
+        // A link host we redeemed is also tracked here; links never grant files.
+        self.pending_nearby_invites
+            .read()
+            .await
+            .get(&remote_id)
+            .is_some_and(|invite| invite.added_via == AddedVia::InPerson)
+    }
+}
+
 impl EndpointHooks for PairedOnlyHook {
     async fn after_handshake(&self, conn: &Connection) -> AfterHandshakeOutcome {
         if conn.side() != Side::Server {
 
             return AfterHandshakeOutcome::accept();
         }
-        if conn.alpn() != CONTROL_ALPN {
-
-            return AfterHandshakeOutcome::accept();
+        let alpn = conn.alpn();
+        if alpn == iroh_blobs::ALPN || alpn == METADATA_ALPN {
+            if self.may_transfer(&conn.remote_id()).await {
+                return AfterHandshakeOutcome::accept();
+            }
+            return AfterHandshakeOutcome::Reject {
+                error_code: 403u32.into(),
+                reason: b"unauthorized transfer peer".to_vec(),
+            };
+        }
+        if alpn != CONTROL_ALPN {
+            return AfterHandshakeOutcome::Reject {
+                error_code: 403u32.into(),
+                reason: b"unknown protocol".to_vec(),
+            };
         }
         let remote = conn.remote_id();
         if self.blocked.read().await.contains(&remote.to_string()) {
@@ -571,12 +605,15 @@ impl ControlProtocol {
                 // is the only name the response event can carry.
                 let mut invited_name = None;
                 if !peer_is_paired {
+                    // Read, then remove after the commit, so a download the peer
+                    // starts right after accepting is never between both gates.
                     let pending = self
                         .ctx
                         .pending_nearby_invites
-                        .write()
+                        .read()
                         .await
-                        .remove(&remote.to_string());
+                        .get(&remote.to_string())
+                        .cloned();
                     let Some(pending) = pending else {
                         tracing::debug!(
                             "ignoring InviteResponse from unpaired {remote} with no outstanding nearby invite"
@@ -590,6 +627,11 @@ impl ControlProtocol {
                     if matches!(response, InviteResponse::Accepted) {
                         self.commit_nearby_pairing(remote, pending).await;
                     }
+                    self.ctx
+                        .pending_nearby_invites
+                        .write()
+                        .await
+                        .remove(&remote.to_string());
                 }
 
                 let response_str = match response {
@@ -2639,6 +2681,46 @@ mod tests {
         assert!(!access.invite_link_open(later));
         assert!(!access.redeem_invite_link("tok", later));
         assert!(access.invite_links.is_empty(), "expired tokens are dropped");
+    }
+
+    /// Blobs and metadata on the control endpoint: only paired peers and
+    /// Nearby invitees. Every stranger-admitting gate of the control ALPN
+    /// (pairing window, live invite link, `Everyone`) must not open them.
+    #[tokio::test]
+    async fn only_paired_and_nearby_invitees_may_pull_files() {
+        let id = || iroh::SecretKey::generate().public();
+        let (paired, invitee, link_host, redeemer, stranger, blocked) =
+            (id(), id(), id(), id(), id(), id());
+
+        let mut state = access();
+        state.allowed.extend([paired, blocked]);
+        state.pairing_host_open = true;
+        state.discoverability = Discoverability::Everyone;
+        state.invite_links.insert(
+            "tok".to_string(),
+            std::time::Instant::now() + Duration::from_secs(600),
+        );
+        let request = PendingNearbyInvite::nearby("r".into(), "laptop".into(), String::new());
+        state.link_requests.insert(redeemer.to_string(), request.clone());
+
+        let mut via_link = request.clone();
+        via_link.added_via = AddedVia::Link;
+        let pending = HashMap::from([
+            (invitee.to_string(), request),
+            (link_host.to_string(), via_link),
+        ]);
+
+        let hook = PairedOnlyHook {
+            access: Arc::new(RwLock::new(state)),
+            blocked: Arc::new(RwLock::new(HashSet::from([blocked.to_string()]))),
+            pending_nearby_invites: Arc::new(RwLock::new(pending)),
+        };
+        assert!(hook.may_transfer(&paired).await);
+        assert!(hook.may_transfer(&invitee).await);
+        assert!(!hook.may_transfer(&redeemer).await, "link redeemer");
+        assert!(!hook.may_transfer(&link_host).await, "redeemed link host");
+        assert!(!hook.may_transfer(&stranger).await, "stranger");
+        assert!(!hook.may_transfer(&blocked).await, "blocked beats paired");
     }
 
     fn probe_reply(endpoint_id: &str) -> DeviceInfo {
