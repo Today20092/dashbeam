@@ -1122,6 +1122,12 @@ impl NodeService {
         self.network_ready.load(Ordering::SeqCst)
     }
 
+    /// Tells iroh the OS network changed. Android can't detect this natively.
+    pub async fn network_change(&self) {
+        let endpoint = self.runtime.lock().await.endpoint.clone();
+        endpoint.network_change().await;
+    }
+
     pub fn device_info(&self) -> DeviceInfo {
         DeviceInfo::from(self.identity.as_ref())
     }

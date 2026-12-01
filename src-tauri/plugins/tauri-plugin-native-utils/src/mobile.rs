@@ -142,6 +142,15 @@ impl<R: Runtime> NativeUtils<R> {
 }
 
 impl<R: Runtime> NativeUtils<R> {
+    /// Android only: `channel` gets an empty message per (debounced) connectivity change.
+    pub fn watch_network(&self, channel: Channel) -> crate::Result<()> {
+        self.0
+            .run_mobile_plugin("watch_network", SelectItemArgs { channel })
+            .map_err(Into::into)
+    }
+}
+
+impl<R: Runtime> NativeUtils<R> {
     pub fn set_share_targets(&self, args: SetShareTargetsArgs) -> crate::Result<()> {
         self.0
             .run_mobile_plugin("set_share_targets", args)

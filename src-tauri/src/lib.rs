@@ -16,6 +16,8 @@ mod history;
 mod logging;
 mod platform;
 #[cfg(target_os = "android")]
+mod network_watch;
+#[cfg(target_os = "android")]
 mod presence_service;
 mod session;
 mod state;
@@ -343,6 +345,7 @@ pub fn run() {
                         });
                     });
                 }
+                network_watch::start(app.handle());
             }
             #[cfg(desktop)]
             {
