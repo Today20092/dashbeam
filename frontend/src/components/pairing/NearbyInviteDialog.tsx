@@ -32,7 +32,7 @@ import { VerificationCode } from './VerificationCode'
  * The receiver's prompt for an invite from a device that isn't paired yet.
  * `paired-invite-received` carries both paired and Nearby senders, so this only
  * reacts when the sender is not already known — the routine case goes to
- * `PairedInviteDialog`.
+ * `IncomingRequestSheet`.
  */
 export function NearbyInviteDialog() {
 	const { t } = useTranslation()
@@ -58,7 +58,7 @@ export function NearbyInviteDialog() {
 					if (!payload) return
 					void (async () => {
 						// Wait for `devices` to hydrate, or a paired sender's invite
-						// shows here as "unverified" instead of in `PairedInviteDialog`.
+						// shows here as "unverified" instead of in `IncomingRequestSheet`.
 						await pairingDataHydrated()
 						if (disposed) return
 						const { devices } = usePairingDataStore.getState()

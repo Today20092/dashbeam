@@ -22,7 +22,7 @@ import { ContactFace } from './ContactFace'
 /**
  * Accept prompt for a paired, not-auto-accepted sender. Trusted senders never
  * reach it: `DeviceNodeSync` routes them to the auto-accept queue instead.
- * Same accept/decline path as `PairedInviteDialog`, drawn as a sheet.
+ * Accept/decline for invites from paired devices, drawn as a sheet.
  */
 export function IncomingRequestSheet() {
 	const { t } = useTranslation()

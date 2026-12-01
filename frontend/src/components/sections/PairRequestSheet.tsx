@@ -38,7 +38,7 @@ type PairRequest = {
 
 /**
  * Receiver side of a nearby pair request: who wants to add you, the code to
- * compare, Accept/Decline. Same events and calls as NearbyPairRequestDialog.
+ * compare, Accept/Decline.
  */
 export function PairRequestSheet() {
 	const { t } = useTranslation()
@@ -155,8 +155,7 @@ export function PairRequestSheet() {
 
 /**
  * Sender side: this device's code while the other side decides. Driven by the
- * nearby-verification store; closes on pairing or on their decline, as
- * NearbyVerificationDialog does.
+ * nearby-verification store; closes on pairing or on their decline.
  */
 export function VerificationSheet() {
 	const { t } = useTranslation()
