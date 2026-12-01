@@ -21,15 +21,17 @@ import {
 	requestNearbyPair,
 	setPairedRelationship,
 } from '@/lib/pairing-api'
-import { IS_NEARBY_CAPABLE } from '@/lib/platform'
+import { IS_MOBILE, IS_NEARBY_CAPABLE } from '@/lib/platform'
 import { copyTextToClipboard } from '@/lib/utils'
 import { startNearbyListeners, useNearbyStore } from '@/store/nearby-store'
 import { useNearbyVerificationStore } from '@/store/nearby-verification-store'
 import { ContactFace } from './ContactFace'
 import { ContactList } from './ContactList'
+import { NearbyFallback } from './NearbyFallback'
 import { SettingsList } from './SettingsList'
 import { ShareLink } from './ShareLink'
 import { StatusNotice } from './StatusNotice'
+import { Waiting } from './Waiting'
 
 type Pairing = ReturnType<typeof usePairing>
 type Tab = 'qr' | 'nearby' | 'link'
@@ -214,7 +216,10 @@ export function AddContactSheet({
 							<AddTabs tab={tab} onChange={setTab} />
 							{tab === 'qr' && qr}
 							{tab === 'nearby' && (
-								<NearbyTab onSent={() => onOpenChange(false)} />
+								<NearbyTab
+									onSent={() => onOpenChange(false)}
+									onFallback={setTab}
+								/>
 							)}
 							{tab === 'link' && (
 								<LinkTab copy={copy} onSent={() => onOpenChange(false)} />
@@ -352,12 +357,22 @@ function LinkTab({
 	)
 }
 
-function NearbyTab({ onSent }: { onSent: () => void }) {
+const FIRST_SCAN_MS = 5000
+
+function NearbyTab({
+	onSent,
+	onFallback,
+}: {
+	onSent: () => void
+	onFallback: (tab: Tab) => void
+}) {
 	const { t } = useTranslation()
 	const devices = useNearbyStore((s) => s.devices)
+	const unavailableReason = useNearbyStore((s) => s.unavailableReason)
 	const hydrate = useNearbyStore((s) => s.hydrate)
 	const showVerification = useNearbyVerificationStore((s) => s.show)
 	const [pending, setPending] = useState<string | null>(null)
+	const [scanned, setScanned] = useState(false)
 
 	useEffect(() => {
 		if (!IS_NEARBY_CAPABLE) return
@@ -374,12 +389,42 @@ function NearbyTab({ onSent }: { onSent: () => void }) {
 		}
 	}, [hydrate])
 
-	if (!IS_NEARBY_CAPABLE || devices.length === 0)
+	// Hold the empty state through the first scan so it doesn't flash.
+	useEffect(() => {
+		const id = setTimeout(() => setScanned(true), FIRST_SCAN_MS)
+		return () => clearTimeout(id)
+	}, [])
+
+	if (!IS_NEARBY_CAPABLE || unavailableReason || devices.length === 0) {
+		const blocked = !IS_NEARBY_CAPABLE
+			? t('common:contacts.add.nearbyNotSupported')
+			: unavailableReason
+				? t('common:contacts.add.nearbyBlocked')
+				: undefined
+		if (!blocked && !scanned)
+			return <Waiting title={t('common:contacts.add.nearbyScanning')} />
+		// Phones show a QR to the person beside them; desktops share a link.
+		const qr = {
+			label: t('common:contacts.add.showQr'),
+			onClick: () => onFallback('qr'),
+		}
+		const link = {
+			label: t('common:contacts.add.shareLink'),
+			onClick: () => onFallback('link'),
+		}
 		return (
-			<p className="py-6 text-center text-muted-foreground text-sm">
-				{t('common:contacts.add.nearbyEmpty')}
-			</p>
+			<NearbyFallback
+				blocked={blocked}
+				details={unavailableReason}
+				primary={IS_MOBILE ? qr : link}
+				secondary={
+					IS_MOBILE
+						? link
+						: { label: t('common:contacts.add.typeCode'), onClick: qr.onClick }
+				}
+			/>
 		)
+	}
 
 	const add = async (endpointId: string, name: string) => {
 		setPending(endpointId)
