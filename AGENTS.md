@@ -20,4 +20,4 @@ This repo is a fork of `tonyantony300/dashbeam` (AGPL-3.0). Upstream's identity 
 
 ## Docs
 
-`.gitignore` ignores `docs/*` and re-includes folders one by one. A new `docs/` folder needs its own `!docs/<name>/` line. Research notes go in `docs/research/` (see `docs/research/iroh-and-fork-publishing.md` for iroh usage, fork branding and store publishing).
+`.gitignore` ignores `docs/*` and re-includes folders one by one. A new `docs/` folder needs `!docs/<name>/` and `!docs/<name>/*.md` lines (a global `*.md` rule ignores Markdown too). Research notes go in `docs/research/` (see `docs/research/iroh-and-fork-publishing.md` for iroh usage, fork branding and store publishing).
