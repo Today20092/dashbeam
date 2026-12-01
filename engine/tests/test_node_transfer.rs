@@ -246,3 +246,50 @@ async fn the_share_stays_served_across_a_network_rebuild() {
     receive(&bob, invited_ticket(&bob).unwrap(), out.clone()).await;
     assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"rebuilt");
 }
+
+/// Whether `conn` is closed with 403 within a few seconds.
+async fn closed_403(conn: &Connection) -> bool {
+    matches!(
+        tokio::time::timeout(Duration::from_secs(5), conn.closed()).await,
+        Ok(ConnectionError::ApplicationClosed(close)) if close.error_code == 403u32.into()
+    )
+}
+
+/// Unpairing or blocking a recipient closes the download it already has
+/// open, rather than only refusing its next handshake.
+#[tokio::test]
+async fn unpairing_or_blocking_closes_open_transfers() {
+    let (alice, bob) = spawn_paired_nodes().await;
+    let carol = spawn_node("carol").await;
+    carol.set_discoverability(Discoverability::Everyone).await;
+    alice.inject_nearby_device_for_tests(&carol.endpoint_id()).await;
+    let alice_id = alice.endpoint_id();
+
+    let fixture = TestFixture::new();
+    let file = fixture.create_file("a.txt", b"revoked");
+    let share = start_share_items(vec![file], SendOptions::default(), &None, None)
+        .await
+        .expect("share");
+    let _served = alice.serve_share(&share);
+    alice
+        .invite_paired_device(&bob.endpoint_id(), &share.ticket, 1, 7)
+        .await
+        .expect("invite bob");
+    assert!(alice
+        .invite_nearby_device(&carol.endpoint_id(), &share.ticket, 1, 7)
+        .await
+        .expect("invite carol"));
+
+    let bobs = bob.dial_for_tests(&alice_id, engine::METADATA_ALPN).await.unwrap();
+    let carols = carol.dial_for_tests(&alice_id, engine::METADATA_ALPN).await.unwrap();
+    assert!(!closed_403(&bobs).await, "an invited peer stays connected");
+
+    alice.forget_paired(&bob.endpoint_id()).await.expect("forget bob");
+    assert!(closed_403(&bobs).await, "unpairing closes the open connection");
+
+    alice
+        .decline_nearby_invite(&carol.endpoint_id(), true)
+        .await
+        .expect("block carol");
+    assert!(closed_403(&carols).await, "blocking closes the open connection");
+}

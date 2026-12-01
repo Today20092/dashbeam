@@ -84,6 +84,13 @@ impl ServedShare {
             .is_some_and(|entry| entry.recipients.borrow().contains(peer))
     }
 
+    /// Takes `peer` off the share and closes its open connections to it.
+    pub(crate) fn revoke(&self, peer: &EndpointId) {
+        if let Some(entry) = self.lock().as_ref() {
+            entry.recipients.send_if_modified(|set| set.remove(peer));
+        }
+    }
+
     fn current(&self) -> Option<(ShareHandlers, watch::Receiver<HashSet<EndpointId>>)> {
         self.lock()
             .as_ref()

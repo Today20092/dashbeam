@@ -52,9 +52,18 @@ pub(crate) struct AccessState {
     /// control endpoint reveals nothing. In memory only; the unpaired rate
     /// limit bounds it.
     pub(crate) invite_senders: HashSet<EndpointId>,
+    /// Same as `NodeService::served_share`, so every unpair path revokes too.
+    pub(crate) served_share: ServedShare,
 }
 
 impl AccessState {
+    /// Stops trusting `peer`: off the allowlist, and off the served share,
+    /// which closes any download it has open from the control endpoint.
+    pub(crate) fn unpair(&mut self, peer: &EndpointId) {
+        self.allowed.remove(peer);
+        self.served_share.revoke(peer);
+    }
+
     fn invite_link_open(&self, now: std::time::Instant) -> bool {
         self.invite_links.values().any(|expires| *expires > now)
     }
@@ -803,7 +812,7 @@ impl ControlProtocol {
         }
         let remote_id = remote.to_string();
         if let Ok(Some(device)) = self.ctx.paired_store.mark_unpaired_remotely(&remote_id) {
-            self.ctx.access.write().await.allowed.remove(remote);
+            self.ctx.access.write().await.unpair(remote);
             set_presence(
                 &self.ctx.presence,
                 &self.ctx.app_handle,
@@ -962,6 +971,7 @@ impl NodeService {
             }
         }
 
+        let served_share = ServedShare::default();
         let access = Arc::new(RwLock::new(AccessState {
             allowed: allowed.clone(),
             pairing_host_open: false,
@@ -969,6 +979,7 @@ impl NodeService {
             invite_links: HashMap::new(),
             link_requests: HashMap::new(),
             invite_senders: HashSet::new(),
+            served_share: served_share.clone(),
         }));
         let pairing_host_open = Arc::new(AtomicBool::new(false));
         let pairing_host_persistent = Arc::new(AtomicBool::new(false));
@@ -982,7 +993,6 @@ impl NodeService {
         let nearby_unavailable: Arc<std::sync::RwLock<Option<String>>> =
             Arc::new(std::sync::RwLock::new(None));
         let unpaired_limiter = Arc::new(std::sync::Mutex::new(UnpairedRateLimiter::new()));
-        let served_share = ServedShare::default();
 
         let paired_connections = Arc::new(PairedConnectionManager::new(
             identity.clone(),
@@ -1305,7 +1315,7 @@ impl NodeService {
         }
 
         if let Ok(id) = EndpointId::from_str(endpoint_id) {
-            self.access.write().await.allowed.remove(&id);
+            self.access.write().await.unpair(&id);
 
         }
         self.paired_store.forget(endpoint_id)?;
@@ -1900,6 +1910,9 @@ impl NodeService {
         if block {
             self.nearby.lock().await.expire(endpoint_id);
             self.blocked.write().await.insert(endpoint_id.to_string());
+            if let Ok(id) = EndpointId::from_str(endpoint_id) {
+                self.served_share.revoke(&id);
+            }
         }
         self.deliver_invite_response(endpoint_id, false, false)
             .await
@@ -2112,7 +2125,7 @@ impl NodeService {
     #[doc(hidden)]
     pub async fn forget_paired_silently_for_tests(&self, endpoint_id: &str) -> anyhow::Result<()> {
         if let Ok(id) = EndpointId::from_str(endpoint_id) {
-            self.access.write().await.allowed.remove(&id);
+            self.access.write().await.unpair(&id);
         }
         self.paired_store.forget(endpoint_id)?;
         self.paired_connections.forget(endpoint_id).await;
@@ -2745,6 +2758,7 @@ mod tests {
             invite_links: HashMap::new(),
             link_requests: HashMap::new(),
             invite_senders: HashSet::new(),
+            served_share: ServedShare::default(),
         }
     }
 
