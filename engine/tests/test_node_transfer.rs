@@ -415,3 +415,45 @@ async fn a_failed_control_route_retries_with_the_share_ticket() {
     assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"retried");
     assert!(!route.0.is_closed(), "the node endpoint stays open");
 }
+
+/// A recipient of share A has no access once share B replaces it: its open
+/// connection is closed and a new one is refused.
+#[tokio::test]
+async fn a_replaced_share_drops_its_recipients() {
+    let (alice, bob) = spawn_paired_nodes().await;
+    let alice_id = alice.endpoint_id();
+    let fixture = TestFixture::new();
+    let a = start_share_items(
+        vec![fixture.create_file("a.txt", b"a")],
+        SendOptions::default(),
+        &None,
+        None,
+    )
+    .await
+    .expect("share a");
+    let _served_a = alice.serve_share(&a);
+    alice
+        .invite_paired_device(&bob.endpoint_id(), &a.ticket, 1, 1)
+        .await
+        .expect("invite to a");
+    let open = bob.dial_for_tests(&alice_id, engine::METADATA_ALPN).await.unwrap();
+    assert!(!closed_403(&open).await, "a recipient of a stays connected");
+
+    let b = start_share_items(
+        vec![fixture.create_file("b.txt", b"b")],
+        SendOptions::default(),
+        &None,
+        None,
+    )
+    .await
+    .expect("share b");
+    let _served_b = alice.serve_share(&b);
+    assert!(closed_403(&open).await, "the open connection is closed");
+    for alpn in [iroh_blobs::ALPN, engine::METADATA_ALPN] {
+        assert!(
+            refused(bob.dial_for_tests(&alice_id, alpn).await).await,
+            "a's recipient reached b on {}",
+            String::from_utf8_lossy(alpn)
+        );
+    }
+}
