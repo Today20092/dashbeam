@@ -38,7 +38,15 @@ import {
 	isPairedDeviceActive,
 	type PairedDevice,
 } from '@/lib/pairing-api'
-import { IS_WEB } from '@/lib/platform'
+import {
+	FIREWALL_HELP_URL,
+	isStuckOnRelay,
+	shouldShowFirewallHint,
+} from '@/lib/firewall-hint'
+import { openExternalUrl } from '@/lib/openExternalUrl'
+import { IS_WEB, IS_WINDOWS } from '@/lib/platform'
+import { useAppSettingStore } from '@/store/app-setting'
+import { useNearbyStore } from '@/store/nearby-store'
 import { buildReceiveLink } from '@/lib/receive-link'
 import { getPathBaseName, totalSize } from '@/lib/selection-summary'
 import type { PeerProgress } from '@/lib/transfer-events'
@@ -48,8 +56,6 @@ import { useSenderStore } from '@/store/sender-store'
 import { useUnfinishedSendsStore } from '@/store/unfinished-sends-store'
 
 const UNDO_SECONDS = 5
-/** How long a recipient can sit on the relay before the row says so. */
-const RELAY_GRACE_MS = 5000
 
 const toContact = (d: PairedDevice): Contact => ({
 	name: contactName(d),
@@ -120,6 +126,29 @@ export function SendPage() {
 	)
 	const [undo, setUndo] = useState<{ id: string; left: number } | null>(null)
 	const invitedFor = useRef<string | null>(null)
+	const firewallHintDismissed = useAppSettingStore(
+		(s) => s.firewallHintDismissed
+	)
+	const dismissFirewallHint = useAppSettingStore(
+		(s) => s.setFirewallHintDismissed
+	)
+	const nearbyDevices = useNearbyStore((s) => s.devices)
+	const anyStuck =
+		IS_WINDOWS &&
+		!firewallHintDismissed &&
+		Object.values(peerProgress).some((p) => isStuckOnRelay(p, Date.now()))
+	// The Nearby list only stays live on the Devices screen; refresh it once a
+	// recipient sticks to the relay so we can tell whether it is on this LAN.
+	useEffect(() => {
+		if (anyStuck) void useNearbyStore.getState().hydrate()
+	}, [anyStuck])
+	const showFirewallHint = shouldShowFirewallHint({
+		isWindows: IS_WINDOWS,
+		dismissed: firewallHintDismissed,
+		nearbyIds: new Set(nearbyDevices.map((d) => d.endpointId)),
+		peers: Object.values(peerProgress),
+		now: Date.now(),
+	})
 	const unfinished = unfinishedSends.find((s) => s.status !== 'queued')
 
 	// Invite every recipient once the share has a ticket. All calls start in the same
@@ -298,11 +327,7 @@ export function SendPage() {
 				const speed = peer.speedBps
 					? `${formatFileSize(peer.speedBps)}/s`
 					: t('common:sendScreen.sending')
-				// Connections start on the relay and usually go direct within
-				// seconds; only call it relay once it has stayed there.
-				const stuckOnRelay =
-					peer.relaySince !== undefined &&
-					Date.now() - peer.relaySince >= RELAY_GRACE_MS
+				const stuckOnRelay = isStuckOnRelay(peer, Date.now())
 				const route =
 					peer.route === 'local'
 						? t('common:sendScreen.routeLocal')
@@ -348,6 +373,34 @@ export function SendPage() {
 			>
 				{shareError}
 				<RecipientProgress recipients={rows} />
+				{showFirewallHint && (
+					<StatusNotice
+						tone="info"
+						title={t('common:sendScreen.firewallHintTitle')}
+						action={
+							<>
+								<Button
+									size="sm"
+									variant="ghost"
+									onClick={() => dismissFirewallHint(true)}
+								>
+									{t('common:sendScreen.firewallHintDismiss')}
+								</Button>
+								<Button
+									size="sm"
+									variant="ghost"
+									onClick={() =>
+										void openExternalUrl(FIREWALL_HELP_URL).catch(console.error)
+									}
+								>
+									{t('common:sendScreen.firewallHintHelp')}
+								</Button>
+							</>
+						}
+					>
+						{t('common:sendScreen.firewallHintBody')}
+					</StatusNotice>
+				)}
 				{!done && (
 					<p className="text-center text-muted-foreground text-xs">
 						{t('common:sendScreen.keepsGoing')}
