@@ -5,7 +5,7 @@ use crate::history::{
 };
 use crate::state::{AppStateMutex, ShareHandle};
 use engine::{
-    build_discovery_mode, fetch_metadata, get_relay_status as engine_get_relay_status,
+    build_discovery_mode, get_relay_status as engine_get_relay_status,
     resolve_relay_mode_with_fallback, start_share_items,
     verify_discovery as engine_verify_discovery, verify_relays as engine_verify_relays,
     AddrInfoOptions, AppHandle, DeviceInfo, Discoverability, EventEmitter, FileMetadata,
@@ -285,12 +285,18 @@ pub async fn send_items(
 
     match start_result {
         Ok((ticket, result, recorder)) => {
+            // Paired and Nearby invites then carry a ticket for the node's
+            // control endpoint; the returned ticket stays on the share's own.
+            let served = app_state_node(&state)
+                .await
+                .map(|node| node.serve_share(&result));
             // Keeps the full send result alive to preserve router/temp_tag lifecycle.
             state.lock().await.current_share = Some(ShareHandle::new(
                 ticket.clone(),
                 result,
                 recorder,
                 send_slot,
+                served,
             ));
             Ok(ticket)
         }
@@ -371,9 +377,17 @@ pub async fn fetch_ticket_metadata(
     ticket: String,
     relay: Option<RelayConfigArg>,
     discovery: Option<DiscoveryConfigArg>,
+    state: State<'_, AppStateMutex>,
 ) -> Result<FileMetadata, String> {
     let ticket_len = ticket.len();
     tracing::info!(ticket_len, "fetch_ticket_metadata called");
+
+    // An invite that offered the sender's control endpoint is asked over the
+    // warm connection first; the ticket itself is the fallback.
+    let route = match app_state_node(&state).await {
+        Some(node) => node.transfer_route(&ticket).await,
+        None => None,
+    };
 
     let (relay_mode, _) = resolve_relay_mode_with_fallback(relay).await?;
     let discovery_mode = build_discovery_mode(discovery)?;
@@ -385,7 +399,7 @@ pub async fn fetch_ticket_metadata(
         magic_ipv6_addr: None,
     };
 
-    match fetch_metadata(ticket, options).await {
+    match engine::fetch_metadata_routed(ticket, options, route).await {
         Ok(metadata) => {
             tracing::info!(
                 file_name_len = metadata.file_name.len(),
@@ -524,10 +538,17 @@ pub async fn receive_file(
         // The sender's endpoint id rides in the ticket, so the peer is known before
         // the connection exists. `resumable_store_path` is set at open, not finalize
         // — a crash never reaches finalize, stranding the partial store.
-        let sender_peer = sender_peer_from_ticket(&ticket, &app_state_node(&state).await);
-        Ok::<_, String>((relay_mode, fell_back_to_public, sender_peer))
+        let node = app_state_node(&state).await;
+        let route = match &node {
+            Some(node) => node.transfer_route(&ticket).await,
+            None => None,
+        };
+        // The control ticket names the sending device; a share ticket doesn't.
+        let named_by = route.as_ref().map_or(&ticket, |(_, node_ticket)| node_ticket);
+        let sender_peer = sender_peer_from_ticket(named_by, &node);
+        Ok::<_, String>((relay_mode, fell_back_to_public, sender_peer, route))
     };
-    let (relay_mode, fell_back_to_public, sender_peer) = tokio::select! {
+    let (relay_mode, fell_back_to_public, sender_peer, route) = tokio::select! {
         biased;
         _ = &mut cancel_rx => return Err("cancelled".to_string()),
         prepared = setup => prepared?,
@@ -582,9 +603,17 @@ pub async fn receive_file(
     let conflict_choice = state.lock().await.sessions.arm_conflict_choice();
     #[cfg(target_os = "android")]
     let conflict_choice = None;
-    let result =
-        engine::download_with_conflict_choice(ticket, options, boxed_handle, cancel_rx, conflict_choice)
-            .await;
+    // Without a route (no offer, sender untrusted since, node down), or if it
+    // fails, the invite's own ticket is received on a fresh endpoint.
+    let result = engine::download_with_conflict_choice(
+        ticket,
+        options,
+        boxed_handle,
+        cancel_rx,
+        conflict_choice,
+        route,
+    )
+    .await;
 
     // Success deletes the store automatically (armed guard). A cancel or
     // a network error keeps the partial for same-session retry, so record

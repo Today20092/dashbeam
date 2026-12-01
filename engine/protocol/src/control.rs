@@ -31,6 +31,10 @@ pub enum ControlMessage {
         file_count: u32,
         total_size: u64,
         sender_name: String,
+        /// The same share on the sender's control endpoint, for receivers that
+        /// can pull over the warm control connection. Older peers ignore it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_ticket: Option<String>,
     },
     InviteResponse {
         session_id: String,
@@ -367,6 +371,7 @@ mod nearby_message_tests {
                 file_count: 0,
                 total_size: 0,
                 sender_name: String::new(),
+                node_ticket: None,
             },
             ControlMessage::InviteResponse {
                 session_id: String::new(),

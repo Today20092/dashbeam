@@ -218,6 +218,26 @@ pub struct ShareSessionOutcome<S> {
     /// and the count is the only way a history row can describe the session
     /// rather than just its first peer.
     pub completed_peers: Arc<AtomicUsize>,
+    /// The same handlers, for serving this share from another endpoint.
+    pub handlers: ShareHandlers,
+}
+
+/// A share's blobs and metadata handlers. Serving them from the node's control
+/// endpoint keeps progress, `peer-progress` and routes on the one share.
+#[derive(Debug, Clone)]
+pub struct ShareHandlers {
+    blobs: RouteTracking<BlobsProtocol>,
+    metadata: MetadataProtocol,
+}
+
+impl ShareHandlers {
+    pub async fn accept_blobs(&self, connection: Connection) -> Result<(), AcceptError> {
+        self.blobs.accept(connection).await
+    }
+
+    pub async fn accept_metadata(&self, connection: Connection) -> Result<(), AcceptError> {
+        self.metadata.accept(connection).await
+    }
 }
 
 /// How long a send waits for a home relay before minting its ticket. Enough to pick up a
@@ -277,15 +297,16 @@ where
         routes.clone(),
     ));
 
+    let handlers = ShareHandlers {
+        blobs: RouteTracking {
+            inner: blobs,
+            routes,
+        },
+        metadata: MetadataProtocol { metadata },
+    };
     let router = iroh::protocol::Router::builder(endpoint)
-        .accept(
-            iroh_blobs::ALPN,
-            RouteTracking {
-                inner: blobs,
-                routes,
-            },
-        )
-        .accept(METADATA_ALPN, MetadataProtocol { metadata })
+        .accept(iroh_blobs::ALPN, handlers.blobs.clone())
+        .accept(METADATA_ALPN, handlers.metadata.clone())
         .spawn();
 
     let hash = temp_tag.hash();
@@ -309,46 +330,7 @@ where
         progress_handle: AbortOnDropHandle::new(progress_handle),
         cleanup_dir,
         completed_peers,
-    })
-}
-
-/// Build a share ticket on an already-online endpoint (node-owned router handles ALPNs).
-pub async fn run_share_on_endpoint(
-    endpoint: &Endpoint,
-    temp_tag: TempTag,
-    size: u64,
-    ticket_type: AddrInfoOptions,
-    app_handle: &AppHandle,
-    entry_type: String,
-    relay_mode: RelayMode,
-    cleanup_dir: Option<PathBuf>,
-    progress_rx: mpsc::Receiver<ProviderMessage>,
-) -> anyhow::Result<ShareSessionOutcome<()>> {
-    let completed_peers = Arc::new(AtomicUsize::new(0));
-    let progress_handle = n0_future::task::spawn(show_provide_progress_with_logging(
-        progress_rx,
-        app_handle.clone(),
-        size,
-        completed_peers.clone(),
-        // The node-owned router serves blobs here, so routes aren't tracked.
-        Routes::default(),
-    ));
-
-    let hash = temp_tag.hash();
-    let ticket =
-        ticket_after_relay_wait(endpoint, &relay_mode, ticket_type, hash, RELAY_WAIT).await;
-
-    Ok(ShareSessionOutcome {
-        ticket: ticket.to_string(),
-        hash: hash.to_hex().to_string(),
-        size,
-        entry_type,
-        router: None,
-        temp_tag,
-        store: (),
-        progress_handle: AbortOnDropHandle::new(progress_handle),
-        cleanup_dir,
-        completed_peers,
+        handlers,
     })
 }
 

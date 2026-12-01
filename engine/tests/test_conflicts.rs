@@ -129,6 +129,7 @@ async fn e2e_replace_overwrites_after_the_user_chooses() {
         Some(emitter.clone()),
         cancel_rx,
         Some(choice_rx),
+        None,
     )
     .await
     .expect("download should succeed");
@@ -164,6 +165,7 @@ async fn e2e_no_answer_keeps_both() {
         None,
         cancel_rx,
         Some(choice_rx),
+        None,
     )
     .await
     .expect("download should succeed");

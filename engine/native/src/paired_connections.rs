@@ -472,8 +472,14 @@ impl PairedConnectionManager {
                     file_count,
                     total_size,
                     sender_name,
+                    node_ticket,
                 } => {
-
+                    self.access.write().await.record_node_offer(
+                        conn.remote_id(),
+                        true,
+                        &blob_ticket,
+                        node_ticket.as_deref(),
+                    );
                     emit_paired_invite_received(
                         &self.app_handle,
                         &remote_id,
@@ -589,7 +595,7 @@ impl PairedConnectionManager {
             age_ms = protocol::identity::unix_now_ms().saturating_sub(existing.paired_at),
         );
         if let Ok(id) = EndpointId::from_str(endpoint_id) {
-            self.access.write().await.allowed.remove(&id);
+            self.access.write().await.unpair(&id);
         }
         set_presence(
             &self.presence,

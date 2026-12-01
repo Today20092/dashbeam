@@ -1,6 +1,6 @@
 use crate::history::HistoryRecordingEmitter;
 use crate::session::{SendGuard, Sessions};
-use engine::{NodeService, SendResult};
+use engine::{NodeService, SendResult, ServedShareGuard};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -20,6 +20,10 @@ pub struct AppState {
 /// Handle for an active sharing session
 /// CRITICAL: This struct holds the router and temp_tag which keeps the server alive
 pub struct ShareHandle {
+    /// Also serves the share to its invited recipients from the node's
+    /// control endpoint. Declared first so it drops before the store and its
+    /// temp dir; `stop` takes it before shutting the router down.
+    served: Option<ServedShareGuard>,
     pub ticket: String,
     pub send_result: SendResult,
     /// Present only while history recording is enabled. Held here so
@@ -35,12 +39,14 @@ impl ShareHandle {
         send_result: SendResult,
         recorder: Option<Arc<HistoryRecordingEmitter>>,
         send_slot: SendGuard,
+        served: Option<ServedShareGuard>,
     ) -> Self {
         Self {
             ticket,
             send_result,
             recorder,
             _send_slot: send_slot,
+            served,
         }
     }
 
@@ -48,6 +54,8 @@ impl ShareHandle {
     pub async fn stop(&mut self) -> Result<(), String> {
         use std::time::Duration;
 
+        // Close control-endpoint pulls first, so none outlive the router.
+        self.served.take();
         match tokio::time::timeout(Duration::from_secs(2), self.send_result.router.shutdown()).await
         {
             Ok(Ok(())) => {}

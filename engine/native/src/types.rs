@@ -53,6 +53,8 @@ pub struct SendResult {
     pub _store: iroh_blobs::store::fs::FsStore,
     pub blobs_data_dir: AutoCleanupDir,
     pub completed_peers: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// For serving this share from the node's control endpoint too.
+    pub handlers: protocol::ShareHandlers,
 }
 
 impl SendResult {

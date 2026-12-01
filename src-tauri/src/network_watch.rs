@@ -43,6 +43,8 @@ async fn notify(app: &AppHandle) {
     if let Some(endpoint) = share_endpoint {
         endpoint.network_change().await;
     }
-    // shortcut: receive endpoints are locals inside engine::receive and aren't
-    // notified; expose them if receives still stall after a network switch.
+    // Receives from paired senders use the node's endpoint, notified above.
+    // shortcut: ticket, QR and link receives build their own endpoint inside
+    // engine::receive and aren't notified; expose it if those still stall
+    // after a network switch.
 }
