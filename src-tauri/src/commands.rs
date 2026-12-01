@@ -5,7 +5,7 @@ use crate::history::{
 };
 use crate::state::{AppStateMutex, ShareHandle};
 use engine::{
-    build_discovery_mode, fetch_metadata, get_relay_status as engine_get_relay_status,
+    build_discovery_mode, get_relay_status as engine_get_relay_status,
     resolve_relay_mode_with_fallback, start_share_items,
     verify_discovery as engine_verify_discovery, verify_relays as engine_verify_relays,
     AddrInfoOptions, AppHandle, DeviceInfo, Discoverability, EventEmitter, FileMetadata,
@@ -382,20 +382,12 @@ pub async fn fetch_ticket_metadata(
     let ticket_len = ticket.len();
     tracing::info!(ticket_len, "fetch_ticket_metadata called");
 
-    // An invite that offered the sender's control endpoint: ask over the warm
-    // connection, else fall through to a fresh endpoint with the ticket itself.
-    if let Some(node) = app_state_node(&state).await {
-        if let Some((endpoint, node_ticket)) = node.transfer_route(&ticket).await {
-            let addr = node_ticket
-                .parse::<iroh_blobs::ticket::BlobTicket>()
-                .map_err(|e| e.to_string())?
-                .addr()
-                .clone();
-            return engine::fetch_metadata_on(&endpoint, addr)
-                .await
-                .map_err(|e| format!("Failed to fetch metadata: {}", e));
-        }
-    }
+    // An invite that offered the sender's control endpoint is asked over the
+    // warm connection first; the ticket itself is the fallback.
+    let route = match app_state_node(&state).await {
+        Some(node) => node.transfer_route(&ticket).await,
+        None => None,
+    };
 
     let (relay_mode, _) = resolve_relay_mode_with_fallback(relay).await?;
     let discovery_mode = build_discovery_mode(discovery)?;
@@ -407,7 +399,7 @@ pub async fn fetch_ticket_metadata(
         magic_ipv6_addr: None,
     };
 
-    match fetch_metadata(ticket, options).await {
+    match engine::fetch_metadata_routed(ticket, options, route).await {
         Ok(metadata) => {
             tracing::info!(
                 file_name_len = metadata.file_name.len(),
@@ -611,19 +603,15 @@ pub async fn receive_file(
     let conflict_choice = state.lock().await.sessions.arm_conflict_choice();
     #[cfg(target_os = "android")]
     let conflict_choice = None;
-    // Without a route (no offer, sender untrusted since, node down) the
-    // invite's own ticket is received on a fresh endpoint.
-    let (ticket, node_endpoint) = match route {
-        Some((endpoint, node_ticket)) => (node_ticket, Some(endpoint)),
-        None => (ticket, None),
-    };
+    // Without a route (no offer, sender untrusted since, node down), or if it
+    // fails, the invite's own ticket is received on a fresh endpoint.
     let result = engine::download_with_conflict_choice(
         ticket,
         options,
         boxed_handle,
         cancel_rx,
         conflict_choice,
-        node_endpoint,
+        route,
     )
     .await;
 

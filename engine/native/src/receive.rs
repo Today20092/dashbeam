@@ -36,19 +36,38 @@ pub async fn download(
     download_with_conflict_choice(ticket_str, options, app_handle, cancel_rx, None, None).await
 }
 
+/// [`protocol::fetch_metadata`], over `node_route` first when given (see
+/// [`download_with_conflict_choice`]), falling back to `ticket` on a fresh endpoint.
+pub async fn fetch_metadata_routed(
+    ticket: String,
+    options: ReceiveOptions,
+    node_route: Option<(Endpoint, String)>,
+) -> anyhow::Result<protocol::FileMetadata> {
+    if let Some((endpoint, node_ticket)) = node_route {
+        let addr = BlobTicket::from_str(&node_ticket)?.addr().clone();
+        match protocol::fetch_metadata_on(&endpoint, addr).await {
+            Ok(metadata) => return Ok(metadata),
+            Err(e) => tracing::warn!("control-endpoint route failed, using the share ticket: {e:#}"),
+        }
+    }
+    protocol::fetch_metadata(ticket, options).await
+}
+
 /// Like [`download`], but when names are taken at the destination it emits
 /// `receive-conflicts-pending` and waits on `conflict_choice` before writing.
 /// No answer (dropped sender or timeout) keeps both.
 ///
-/// `node_endpoint` (from `NodeService::transfer_route`) downloads over the
-/// node's warm control connection to a paired sender; it is left open.
+/// `node_route` (from `NodeService::transfer_route`) is tried first, over the
+/// node's warm control connection; that endpoint is left open. If it fails,
+/// `ticket_str` is received on a fresh endpoint, resuming whatever the route
+/// already fetched (the store is keyed by hash).
 pub async fn download_with_conflict_choice(
     ticket_str: String,
     options: ReceiveOptions,
     app_handle: AppHandle,
     cancel_rx: tokio::sync::oneshot::Receiver<()>,
     mut conflict_choice: Option<tokio::sync::oneshot::Receiver<ConflictPolicy>>,
-    node_endpoint: Option<Endpoint>,
+    node_route: Option<(Endpoint, String)>,
 ) -> anyhow::Result<ReceiveResult> {
     let ticket = BlobTicket::from_str(&ticket_str)?;
     let addr = ticket.addr().clone();
@@ -87,15 +106,11 @@ pub async fn download_with_conflict_choice(
         builder = builder.bind_addr(addr)?;
     }
 
-    let owns_endpoint = node_endpoint.is_none();
-    let endpoint = match node_endpoint {
-        Some(endpoint) => endpoint,
-        None => builder.bind().await?,
-    };
-    let endpoint_ref = &endpoint;
-    let close_endpoint = move || async move {
-        if owns_endpoint {
-            endpoint_ref.close().await;
+    // Bound only when needed: not at all if the node route succeeds.
+    let fresh = tokio::sync::OnceCell::<Endpoint>::new();
+    let close_endpoint = || async {
+        if let Some(endpoint) = fresh.get() {
+            endpoint.close().await;
         }
     };
     let output_dir = options
@@ -120,8 +135,24 @@ pub async fn download_with_conflict_choice(
     let keep_for_resume = || !moved_out.load(std::sync::atomic::Ordering::Relaxed);
 
     let transfer = async {
-        let downloaded =
-            download_to_store(ticket, addr, &endpoint, db.as_ref(), &app_handle).await?;
+        let mut routed = None;
+        if let Some((node_endpoint, node_ticket)) = &node_route {
+            let node_ticket = BlobTicket::from_str(node_ticket)?;
+            let node_addr = node_ticket.addr().clone();
+            match download_to_store(node_ticket, node_addr, node_endpoint, db.as_ref(), &app_handle)
+                .await
+            {
+                Ok(downloaded) => routed = Some(downloaded),
+                Err(e) => tracing::warn!("control-endpoint route failed, using the share ticket: {e:#}"),
+            }
+        }
+        let downloaded = match routed {
+            Some(downloaded) => downloaded,
+            None => {
+                let endpoint = fresh.get_or_try_init(|| builder.bind()).await?;
+                download_to_store(ticket, addr, endpoint, db.as_ref(), &app_handle).await?
+            }
+        };
 
         let policy = match conflict_choice.take() {
             Some(choice) => {

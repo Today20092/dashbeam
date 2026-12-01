@@ -35,7 +35,7 @@ pub use staged_stores::StagedStores;
 pub use nearby::{NearbyDevice, NearbyRegistry, ObserveOutcome};
 pub use node::NodeService;
 pub use export::ConflictPolicy;
-pub use receive::{download, download_with_conflict_choice};
+pub use receive::{download, download_with_conflict_choice, fetch_metadata_routed};
 pub use send::{start_share, start_share_items};
 pub use served_share::ServedShareGuard;
 pub use types::{ReceiveResult, SendResult};

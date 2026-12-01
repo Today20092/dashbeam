@@ -136,14 +136,22 @@ fn invited_ticket(node: &TestNode) -> Option<String> {
     Some(payload["blob_ticket"].as_str()?.to_string())
 }
 
+/// The same share at an endpoint nobody runs, so a download can't succeed
+/// through the fallback and hide a broken control route.
+fn unreachable(ticket: &str) -> String {
+    let ticket = BlobTicket::from_str(ticket).unwrap();
+    let nowhere = iroh::SecretKey::generate().public();
+    BlobTicket::new(nowhere.into(), ticket.hash(), ticket.format()).to_string()
+}
+
 async fn receive(node: &TestNode, ticket: String, out: std::path::PathBuf) {
-    let (endpoint, node_ticket) = node
+    let route = node
         .transfer_route(&ticket)
         .await
         .expect("the inviting sender gets the node endpoint");
     let (_cancel, cancel_rx) = common::no_cancel();
     engine::download_with_conflict_choice(
-        node_ticket,
+        unreachable(&ticket),
         ReceiveOptions {
             output_dir: Some(out),
             ..Default::default()
@@ -151,7 +159,7 @@ async fn receive(node: &TestNode, ticket: String, out: std::path::PathBuf) {
         None,
         cancel_rx,
         None,
-        Some(endpoint),
+        Some(route),
     )
     .await
     .expect("download over the control endpoint");
@@ -350,4 +358,60 @@ async fn receiving_falls_back_to_the_share_ticket() {
         .await
         .expect("block alice");
     assert!(carol.transfer_route(&ticket).await.is_none(), "blocked sender");
+}
+
+/// If the control route fails (here: the sender stopped serving it there),
+/// metadata and the download retry with the share's own ticket.
+#[tokio::test]
+async fn a_failed_control_route_retries_with_the_share_ticket() {
+    let (alice, bob) = spawn_paired_nodes().await;
+    let fixture = TestFixture::new();
+    let file = fixture.create_file("a.txt", b"retried");
+    let metadata = FileMetadata {
+        file_name: "a.txt".into(),
+        item_count: 1,
+        size: 7,
+        thumbnail: None,
+        mime_type: None,
+        items: None,
+    };
+    let share = start_share_items(vec![file], SendOptions::default(), &None, Some(metadata))
+        .await
+        .expect("share");
+    let served = alice.serve_share(&share);
+    alice
+        .invite_paired_device(&bob.endpoint_id(), &share.ticket, 1, 7)
+        .await
+        .expect("invite");
+    wait_until("bob to get the invite", DEADLINE, || invited_ticket(&bob).is_some()).await;
+    let ticket = invited_ticket(&bob).unwrap();
+    drop(served);
+    let route = bob.transfer_route(&ticket).await.expect("offer still recorded");
+
+    let fetched = engine::fetch_metadata_routed(
+        ticket.clone(),
+        ReceiveOptions::default(),
+        Some(route.clone()),
+    )
+    .await
+    .expect("metadata through the fallback");
+    assert_eq!(fetched.file_name, "a.txt");
+
+    let out = fixture.output_dir();
+    let (_cancel, cancel_rx) = common::no_cancel();
+    engine::download_with_conflict_choice(
+        ticket,
+        ReceiveOptions {
+            output_dir: Some(out.clone()),
+            ..Default::default()
+        },
+        None,
+        cancel_rx,
+        None,
+        Some(route.clone()),
+    )
+    .await
+    .expect("download through the fallback");
+    assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"retried");
+    assert!(!route.0.is_closed(), "the node endpoint stays open");
 }
