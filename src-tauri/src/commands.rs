@@ -196,19 +196,7 @@ pub async fn focus_main_window(app_handle: tauri::AppHandle) -> Result<(), Strin
     Err("No window available to focus".to_string())
 }
 
-#[tauri::command]
-pub async fn start_sharing(
-    path: String,
-    relay: Option<RelayConfigArg>,
-    discovery: Option<DiscoveryConfigArg>,
-    state: State<'_, AppStateMutex>,
-    history: State<'_, Arc<TransferHistoryStore>>,
-    app_handle: tauri::AppHandle,
-) -> Result<String, String> {
-    send_items(vec![path], relay, discovery, state, history, app_handle).await
-}
-
-/// New interface to start_sharing multiple items at once
+/// Starts sharing one or more paths and returns the ticket for them.
 #[tauri::command]
 pub async fn send_items(
     paths: Vec<String>,
@@ -225,14 +213,11 @@ pub async fn send_items(
 
     let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
 
-    // Reserve slot before expensive setup to avoid concurrent start_sharing races.
-    {
-        let mut app_state = state.lock().await;
-        if app_state.current_share.is_some() || app_state.is_share_starting {
-            return Err("Already sharing a file. Please stop current share first.".to_string());
-        }
-        app_state.is_share_starting = true;
-    }
+    // Reserved before any setup; the guard frees the slot if sharing fails.
+    let send_slot =
+        state.lock().await.sessions.reserve_send().ok_or_else(|| {
+            "Already sharing a file. Please stop current share first.".to_string()
+        })?;
 
     let start_result = async {
         // Prepare metadata outside the state mutex.
@@ -284,36 +269,28 @@ pub async fn send_items(
         if let Some(payload) = relay_fallback_event_payload("send", fell_back_to_public) {
             // Surface the selected custom->public fallback once the share has
             // actually started with the resolved relay mode.
-            let _ = app_handle.emit("relay-fell-back", payload);
+            let _ = app_handle.emit(engine::events::RELAY_FELL_BACK, payload);
         }
         if let Some(recorder) = recorder.as_ref() {
             let hash = result.hash.clone();
             recorder.update_context(|context| context.blob_hash = Some(hash));
         }
-        Ok((result.ticket.clone(), path_bufs, result, recorder))
+        Ok((result.ticket.clone(), result, recorder))
     }
     .await;
 
     match start_result {
-        Ok((ticket, paths, result, recorder)) => {
-            let mut app_state = state.lock().await;
-            app_state.is_share_starting = false;
-
-            if app_state.current_share.is_some() {
-                return Err("Already sharing a file. Please stop current share first.".to_string());
-            }
-
-            // Keep full send result alive to preserve router/temp_tag lifecycle.
-            let primary = paths.first().cloned().unwrap_or_else(|| PathBuf::from("."));
-            app_state.current_share =
-                Some(ShareHandle::new(ticket.clone(), primary, result, recorder));
+        Ok((ticket, result, recorder)) => {
+            // Keeps the full send result alive to preserve router/temp_tag lifecycle.
+            state.lock().await.current_share = Some(ShareHandle::new(
+                ticket.clone(),
+                result,
+                recorder,
+                send_slot,
+            ));
             Ok(ticket)
         }
-        Err(e) => {
-            let mut app_state = state.lock().await;
-            app_state.is_share_starting = false;
-            Err(e)
-        }
+        Err(e) => Err(e),
     }
 }
 
@@ -431,9 +408,6 @@ pub async fn stop_sharing(state: State<'_, AppStateMutex>) -> Result<(), String>
         if let Err(e) = share.stop().await {
             return Err(e);
         }
-
-        #[cfg(target_os = "android")]
-        let _ = std::fs::remove_dir_all(&share._path);
     }
 
     #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
@@ -482,6 +456,17 @@ pub async fn receive_file(
         .filter(|name| !name.is_empty())
         .map(|name| engine::sanitize_folder_name(name, &folder_fallback));
 
+    // Reserved before any side effect (folder creation, the stale-store sweep,
+    // the staged ledger), so a rejected second receive changes nothing.
+    let (receive_slot, mut cancel_rx) = state
+        .lock()
+        .await
+        .sessions
+        .reserve_receive(incoming_hash.clone())
+        .ok_or_else(|| {
+            "Already receiving a file. Wait for the current download to finish.".to_string()
+        })?;
+
     #[cfg(target_os = "android")]
     let (output_dir, export_root) = {
         let _ = &output_path;
@@ -490,15 +475,7 @@ pub async fn receive_file(
     #[cfg(not(target_os = "android"))]
     let output_dir =
         resolve_receive_output_dir(&app_handle, output_path, sanitized_sub_folder.as_deref())?;
-    let (relay_mode, fell_back_to_public) = resolve_relay_mode_with_fallback(relay).await?;
     let discovery_mode = build_discovery_mode(discovery)?;
-    let options = ReceiveOptions {
-        output_dir: Some(output_dir.clone()),
-        relay_mode,
-        discovery_mode,
-        magic_ipv4_addr: None,
-        magic_ipv6_addr: None,
-    };
 
     // Where this receive stages its partial store: inside the destination
     // folder on desktop, the temp dir on Android.
@@ -506,32 +483,58 @@ pub async fn receive_file(
         .as_deref()
         .map(|hash| partial_store_path_for(hash, &output_dir));
 
-    // If a previous cancel left a partial store this receive will not reuse
-    // (a different hash, or the same one bound for another folder), delete it
-    // now. Only act when we know the new hash; if the ticket is unparseable,
-    // leave the stale entry intact so the next valid attempt can still clean it up.
-    if let (Some(new_hash), Some(new_store)) = (incoming_hash.as_deref(), store_path.as_deref()) {
-        let stale = state.lock().await.last_cancelled_recv.take();
-        if let Some((stale_hash, stale_output_dir)) = stale {
-            let mut stale_dirs = vec![partial_store_path_for(&stale_hash, &stale_output_dir)];
-            // The temp dir holds it instead when the destination could not
-            // host a store; a retry of the same hash falls back there again.
-            if stale_hash != new_hash {
-                stale_dirs.push(engine::storage::temp_recv_store_dir(&stale_hash));
-            }
-            for stale_dir in stale_dirs {
-                if stale_dir == new_store || !stale_dir.exists() {
-                    continue;
+    // Relay probing and the node lookup can take a while, so a cancel must
+    // win over them.
+    let setup = async {
+        let (relay_mode, fell_back_to_public) = resolve_relay_mode_with_fallback(relay).await?;
+
+        // If a previous cancel left a partial store this receive will not reuse
+        // (a different hash, or the same one bound for another folder), delete it
+        // now. Only act when we know the new hash; if the ticket is unparseable,
+        // leave the stale entry intact so the next valid attempt can still clean it up.
+        if let (Some(new_hash), Some(new_store)) = (incoming_hash.as_deref(), store_path.as_deref())
+        {
+            if let Some((stale_hash, stale_output_dir)) = receive_slot.interrupted() {
+                let mut stale_dirs = vec![partial_store_path_for(&stale_hash, &stale_output_dir)];
+                // The temp dir holds it instead when the destination could not
+                // host a store; a retry of the same hash falls back there again.
+                if stale_hash != new_hash {
+                    stale_dirs.push(engine::storage::temp_recv_store_dir(&stale_hash));
                 }
-                if let Err(e) = tokio::fs::remove_dir_all(&stale_dir).await {
-                    tracing::warn!("Failed to remove stale partial recv store: {}", e);
-                } else {
-                    tracing::info!("Removed stale partial recv store for hash {}", stale_hash);
-                    let _ = staged.forget(&stale_dir);
+                for stale_dir in stale_dirs {
+                    if stale_dir == new_store || !stale_dir.exists() {
+                        continue;
+                    }
+                    if let Err(e) = tokio::fs::remove_dir_all(&stale_dir).await {
+                        tracing::warn!("Failed to remove stale partial recv store: {}", e);
+                    } else {
+                        tracing::info!("Removed stale partial recv store for hash {}", stale_hash);
+                        let _ = staged.forget(&stale_dir);
+                    }
                 }
+                // Cleared after the sweep, so a cancel mid-sweep keeps the entry for retry.
+                receive_slot.set_interrupted(None);
             }
         }
-    }
+
+        // The sender's endpoint id rides in the ticket, so the peer is known before
+        // the connection exists. `resumable_store_path` is set at open, not finalize
+        // — a crash never reaches finalize, stranding the partial store.
+        let sender_peer = sender_peer_from_ticket(&ticket, &app_state_node(&state).await);
+        Ok::<_, String>((relay_mode, fell_back_to_public, sender_peer))
+    };
+    let (relay_mode, fell_back_to_public, sender_peer) = tokio::select! {
+        biased;
+        _ = &mut cancel_rx => return Err("cancelled".to_string()),
+        prepared = setup => prepared?,
+    };
+    let options = ReceiveOptions {
+        output_dir: Some(output_dir.clone()),
+        relay_mode,
+        discovery_mode,
+        magic_ipv4_addr: None,
+        magic_ipv6_addr: None,
+    };
 
     // Recorded before the download writes anything, so a crash still leaves
     // the launch sweep a pointer to a store outside the temp dir.
@@ -541,10 +544,6 @@ pub async fn receive_file(
         }
     }
 
-    // The sender's endpoint id rides in the ticket, so the peer is known before
-    // the connection exists. `resumable_store_path` is set at open, not finalize
-    // — a crash never reaches finalize, stranding the partial store.
-    let sender_peer = sender_peer_from_ticket(&ticket, &app_state_node(&state).await);
     // Android receives into app-private staging and only learns where the files
     // really land when the export finishes, so the row stays silent until
     // `note_destination` fills it in. Recording staging here would leave every
@@ -569,36 +568,19 @@ pub async fn receive_file(
     );
 
     if let Some(payload) = relay_fallback_event_payload("receive", fell_back_to_public) {
-        let _ = app_handle.emit("relay-fell-back", payload);
-    }
-
-    // Create a cancel channel and store the sender so cancel_receive can fire it.
-    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
-    {
-        let mut app_state = state.lock().await;
-        if app_state.current_receive_cancel.is_some() {
-            return Err(
-                "Already receiving a file. Wait for the current download to finish.".to_string(),
-            );
-        }
-        app_state.current_receive_cancel = Some(cancel_tx);
-        app_state.current_receive_hash = incoming_hash.clone();
+        let _ = app_handle.emit(engine::events::RELAY_FELL_BACK, payload);
     }
 
     let result = download(ticket, options, boxed_handle, cancel_rx).await;
 
-    // Update state based on outcome.
-    {
-        let mut app_state = state.lock().await;
-        app_state.current_receive_cancel = None;
-        app_state.current_receive_hash = None;
-        // Success deletes the store automatically (armed guard). A cancel or
-        // a network error keeps the partial for same-session retry, so record
-        // it for the next receive to decide whether to delete it.
-        if result.is_err() {
-            app_state.last_cancelled_recv = incoming_hash.map(|hash| (hash, output_dir.clone()));
-        }
+    // Success deletes the store automatically (armed guard). A cancel or
+    // a network error keeps the partial for same-session retry, so record
+    // it for the next receive to decide whether to delete it.
+    if result.is_err() {
+        receive_slot.set_interrupted(incoming_hash.clone().map(|hash| (hash, output_dir.clone())));
     }
+    // The download is over, so free the slot before the Android export below.
+    drop(receive_slot);
     if result.is_ok() {
         if let Some(store) = store_path.as_deref() {
             let _ = staged.forget(store);
@@ -919,12 +901,7 @@ fn ensure_dir_writable(dir: &Path) -> std::io::Result<()> {
 /// Partial data is preserved on disk so the transfer can be resumed.
 #[tauri::command]
 pub async fn cancel_receive(state: State<'_, AppStateMutex>) -> Result<(), String> {
-    let mut app_state = state.lock().await;
-    if let Some(tx) = app_state.current_receive_cancel.take() {
-        // Sending () signals the download future to stop. If the receiver is
-        // already gone (download finished first) this is a harmless no-op.
-        let _ = tx.send(());
-    }
+    state.lock().await.sessions.cancel_receive();
     Ok(())
 }
 
@@ -978,13 +955,6 @@ pub async fn get_paths_mime_types(paths: Vec<String>) -> Result<Vec<Option<Strin
         .collect();
 
     Ok(result)
-}
-
-/// Get the current transport status (whether bytes are actively being transferred)
-#[tauri::command]
-pub async fn get_transport_status(state: State<'_, AppStateMutex>) -> Result<bool, String> {
-    let app_state = state.lock().await;
-    Ok(app_state.is_transporting)
 }
 
 /// Check if there was a launch intent (file path passed via CLI)
@@ -1538,7 +1508,7 @@ pub async fn reconfigure_node_relay(
 
     let node = {
         let guard = state.lock().await;
-        if guard.current_share.is_some() || guard.is_share_starting {
+        if guard.sessions.is_sending() {
             return Err(
                 "Stop sharing before changing network settings for paired devices.".to_string(),
             );
@@ -2353,12 +2323,30 @@ pub async fn delete_transfer_record(
     id: String,
     history: State<'_, Arc<TransferHistoryStore>>,
     staged: State<'_, Arc<StagedStores>>,
+    state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
     let removed = history.delete(&id).map_err(|e| e.to_string())?;
+    let active = state.lock().await.sessions.active_receive_hash();
     if let Some(record) = removed {
-        engine::reclaim_partial(&record, &engine::storage::temp_dir(), &staged);
+        reclaim_unless_downloading(&record, active.as_deref(), &staged);
     }
     Ok(())
+}
+
+/// Frees a removed row's partial store, unless the running download is writing
+/// into it. A store left behind this way stays in the ledger for the launch sweep.
+fn reclaim_unless_downloading(
+    record: &TransferRecord,
+    active: Option<&str>,
+    staged: &StagedStores,
+) {
+    if !is_downloading(record, active) {
+        engine::reclaim_partial(record, &engine::storage::temp_dir(), staged);
+    }
+}
+
+fn is_downloading(record: &TransferRecord, active: Option<&str>) -> bool {
+    active.is_some() && record.blob_hash.as_deref() == active
 }
 
 /// Where a row's files are now, or `None` when nothing it recorded is still
@@ -2441,11 +2429,12 @@ pub async fn transfer_open_target(
 pub async fn clear_transfer_history(
     history: State<'_, Arc<TransferHistoryStore>>,
     staged: State<'_, Arc<StagedStores>>,
+    state: State<'_, AppStateMutex>,
 ) -> Result<(), String> {
     let removed = history.clear().map_err(|e| e.to_string())?;
-    let temp_dir = engine::storage::temp_dir();
+    let active = state.lock().await.sessions.active_receive_hash();
     for record in &removed {
-        engine::reclaim_partial(record, &temp_dir, &staged);
+        reclaim_unless_downloading(record, active.as_deref(), &staged);
     }
     Ok(())
 }
@@ -2513,10 +2502,9 @@ pub async fn clear_transfer_temp_data(
         .ok_or_else(|| "Transfer not found".to_string())?;
 
     // Deleting the store a running download is writing into would corrupt it.
-    if let Some(active) = state.lock().await.current_receive_hash.as_deref() {
-        if record.blob_hash.as_deref() == Some(active) {
-            return Err("That transfer is downloading right now.".to_string());
-        }
+    let active = state.lock().await.sessions.active_receive_hash();
+    if is_downloading(&record, active.as_deref()) {
+        return Err("That transfer is downloading right now.".to_string());
     }
 
     engine::reclaim_partial(&record, &engine::storage::temp_dir(), &staged);
@@ -2524,4 +2512,19 @@ pub async fn clear_transfer_temp_data(
         .update(&id, |r| r.resumable_store_path = None)
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod downloading_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_row_of_the_running_download_is_protected() {
+        let mut record = TransferRecord::new(TransferDirection::Receive, "a".to_string(), 1);
+        assert!(!is_downloading(&record, None));
+        record.blob_hash = Some("hash".to_string());
+        assert!(is_downloading(&record, Some("hash")));
+        assert!(!is_downloading(&record, Some("other")));
+        assert!(!is_downloading(&record, None));
+    }
 }

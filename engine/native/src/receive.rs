@@ -1,3 +1,4 @@
+use protocol::events::{self, TransferCompletion};
 use protocol::{
     download_to_store, get_or_create_secret, AppHandle, DiscoveryModeOption, ReceiveOptions,
 };
@@ -101,7 +102,7 @@ pub async fn download(
 
         if !conflicts.is_empty() {
             let payload = serde_json::to_string(&conflicts).unwrap_or_else(|_| "[]".to_string());
-            emit_event_with_payload(&app_handle, "receive-conflicts", &payload);
+            emit_event_with_payload(&app_handle, events::RECEIVE_CONFLICTS, &payload);
         }
 
         // Writing the files out to disk is a separate cost from the transfer;
@@ -109,13 +110,20 @@ pub async fn download(
         // `outputDir` is where the bytes actually landed. The UI cannot re-derive
         // it once an auto-accepted transfer files itself under a per-device
         // subfolder, so "Open" would otherwise reveal the wrong directory.
-        let completion = serde_json::json!({
-            "durationMs": downloaded.download_duration_ms,
-            "exportMs": export_duration_ms,
-            "bytes": downloaded.payload_size,
-            "outputDir": output_dir.to_string_lossy(),
-        });
-        emit_event_with_payload(&app_handle, "receive-completed", &completion.to_string());
+        // Emitted only here, after export, so a failed export never reads as completed.
+        let completion = TransferCompletion {
+            duration_ms: Some(downloaded.download_duration_ms),
+            export_ms: Some(export_duration_ms),
+            bytes: Some(downloaded.payload_size),
+            output_dir: Some(output_dir.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        match serde_json::to_string(&completion) {
+            Ok(payload) => {
+                emit_event_with_payload(&app_handle, events::RECEIVE_COMPLETED, &payload)
+            }
+            Err(e) => tracing::warn!("Failed to serialize receive-completed payload: {e}"),
+        }
 
         anyhow::Ok((
             downloaded.total_files,
@@ -180,6 +188,7 @@ mod tests {
         AddrInfoOptions, FileMetadata, RelayModeOption, SendOptions,
     };
     use std::io::Write;
+    use std::sync::Arc;
     use tempfile::NamedTempFile;
 
     #[tokio::test]
@@ -225,5 +234,82 @@ mod tests {
         assert_eq!(fetched.size, expected_metadata.size);
         assert_eq!(fetched.thumbnail, expected_metadata.thumbnail);
         assert_eq!(fetched.mime_type, expected_metadata.mime_type);
+    }
+
+    /// Records event names so a test can count them per emitter.
+    #[derive(Default)]
+    struct Recorder(std::sync::Mutex<Vec<String>>);
+
+    impl Recorder {
+        fn count(&self, name: &str) -> usize {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|n| n.as_str() == name)
+                .count()
+        }
+    }
+
+    impl protocol::EventEmitter for Recorder {
+        fn emit_event(&self, event_name: &str) -> Result<(), String> {
+            self.0.lock().unwrap().push(event_name.to_string());
+            Ok(())
+        }
+
+        fn emit_event_with_payload(&self, event_name: &str, _payload: &str) -> Result<(), String> {
+            self.emit_event(event_name)
+        }
+    }
+
+    /// Data already in the store must not produce receive-completed from the
+    /// protocol layer: `download` emits it once, after export.
+    #[tokio::test]
+    async fn download_to_store_with_local_data_defers_completion() {
+        let mut temp_file = NamedTempFile::new().unwrap();
+        write!(temp_file, "already local").unwrap();
+        let send_opts = SendOptions {
+            relay_mode: RelayModeOption::Default,
+            ticket_type: AddrInfoOptions::RelayAndAddresses,
+            ..Default::default()
+        };
+        let share = start_share(temp_file.path().to_path_buf(), send_opts, None, None)
+            .await
+            .expect("Failed to start share");
+        let ticket = BlobTicket::from_str(&share.ticket).unwrap();
+        let addr = ticket.addr().clone();
+        let endpoint = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayModeOption::Default.into())
+            .bind()
+            .await
+            .unwrap();
+        let output_dir = tempfile::tempdir().unwrap();
+        let recv =
+            storage::create_recv_store(&ticket.hash().to_hex().to_string(), output_dir.path())
+                .await
+                .unwrap();
+        let db = recv.store;
+
+        // First pass pulls the payload from the sender into the store.
+        let first: AppHandle = Some(Arc::new(Recorder::default()));
+        download_to_store(ticket.clone(), addr.clone(), &endpoint, db.as_ref(), &first)
+            .await
+            .expect("first download should succeed");
+
+        // Second pass finds the data local and takes the already-complete branch.
+        let recorder = Arc::new(Recorder::default());
+        let app: AppHandle = Some(recorder.clone());
+        download_to_store(ticket, addr, &endpoint, db.as_ref(), &app)
+            .await
+            .expect("local download should succeed");
+
+        assert_eq!(recorder.count("receive-started"), 1);
+        assert_eq!(
+            recorder.count("receive-completed"),
+            0,
+            "download_to_store must not emit receive-completed before export"
+        );
+        endpoint.close().await;
+        let _ = db.shutdown().await;
     }
 }

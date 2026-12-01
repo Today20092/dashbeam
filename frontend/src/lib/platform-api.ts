@@ -28,6 +28,7 @@ import {
 	writeReceivedCollection,
 } from './web-save-location'
 import { collectWebSendPayload } from './web-send-items'
+import { RECEIVE_COMPLETED, RECEIVE_CONFLICTS } from './transfer-events'
 
 type DialogOptions = {
 	multiple?: boolean
@@ -82,12 +83,8 @@ async function invokeWebTransfer<T>(
 			const json = await wasmFetchTicketMetadata(ticket, relayFromArgs(args))
 			return JSON.parse(json) as T
 		}
-		case 'send_items':
-		case 'start_sharing': {
-			const paths =
-				cmd === 'start_sharing'
-					? [String(args?.path ?? '')]
-					: ((args?.paths as string[] | undefined) ?? [])
+		case 'send_items': {
+			const paths = (args?.paths as string[] | undefined) ?? []
 
 			if (!paths.length || paths.some((path) => !path)) {
 				throw new Error('No file selected')
@@ -127,12 +124,14 @@ async function invokeWebTransfer<T>(
 
 			if (writeResult.conflicts.length > 0) {
 				dispatchWebEvent(
-					'receive-conflicts',
+					RECEIVE_CONFLICTS,
 					JSON.stringify(writeResult.conflicts)
 				)
 			}
 
-			dispatchWebEvent('receive-completed')
+			// Delivery is complete here, after the files are written; the wasm
+			// engine does not emit receive-completed itself.
+			dispatchWebEvent(RECEIVE_COMPLETED)
 
 			if (files.length === 1) {
 				return `Downloaded ${files[0]!.name}` as T
@@ -168,7 +167,6 @@ async function invokeWeb<T>(
 	switch (cmd) {
 		case 'fetch_ticket_metadata':
 		case 'send_items':
-		case 'start_sharing':
 		case 'receive_file':
 		case 'stop_sharing':
 		case 'verify_relays':

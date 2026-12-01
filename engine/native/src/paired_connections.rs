@@ -19,8 +19,8 @@ use tokio::task::JoinHandle;
 use crate::device_identity::{DeviceIdentity, PairedDeviceStore};
 use crate::node::AccessState;
 use crate::pairing_util::{
-    build_control_connect_addr, emit_paired_invite_received,
-    emit_paired_invite_response, set_presence,
+    apply_recognition, build_control_connect_addr, emit_device_unpaired_remote,
+    emit_paired_invite_received, emit_paired_invite_response, set_presence,
 };
 use protocol::AppHandle;
 
@@ -486,18 +486,14 @@ impl PairedConnectionManager {
                     );
                 }
                 ControlMessage::Recognition { signature } => {
-                    if verify_challenge(&remote, &keying, &signature) {
-
-                        let now = protocol::identity::unix_now_ms();
-                        let _ = self.paired_store.touch(&remote_id, now);
-                        set_presence(
-                            &self.presence,
-                            &self.app_handle,
-                            &self.paired_store,
-                            &remote_id,
-                            true
-                        );
-                    }
+                    apply_recognition(
+                        &self.presence,
+                        &self.app_handle,
+                        &self.paired_store,
+                        &remote,
+                        &keying,
+                        &signature,
+                    );
                 }
                 ControlMessage::Forget { signature } => {
                     if verify_challenge(&remote, &keying, &signature)
@@ -573,14 +569,7 @@ impl PairedConnectionManager {
             endpoint_id,
             false,
         );
-        let payload = serde_json::json!({
-            "endpoint_id": device.endpoint_id,
-            "display_name": device.display_name,
-            "reason": "remote",
-        });
-        if let Some(handle) = &self.app_handle {
-            let _ = handle.emit_event_with_payload("device-unpaired", &payload.to_string());
-        }
+        emit_device_unpaired_remote(&self.app_handle, &device.endpoint_id, &device.display_name);
         true
     }
 

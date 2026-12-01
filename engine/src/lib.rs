@@ -21,6 +21,7 @@ pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use wasm_io::*;
 
+pub use protocol::events;
 pub use protocol::identity::unix_now_ms;
 /// Shared protocol helpers not re-exported by the platform crates.
 pub use protocol::{

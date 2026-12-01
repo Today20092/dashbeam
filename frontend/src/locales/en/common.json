@@ -164,7 +164,8 @@
 			"resume": "Resume",
 			"sendAgain": "Send again",
 			"discard": "Discard",
-			"resumeHint": "Files the other device already received are kept, so it picks up where it stopped."
+			"resumeHint": "Files the other device already received are kept, so it picks up where it stopped.",
+			"missingBody": "Some of these files are no longer available, so nothing was sent. The send stays listed until you discard it."
 		}
 	},
 	"receiver": {

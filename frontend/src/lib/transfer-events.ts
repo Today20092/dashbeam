@@ -4,6 +4,19 @@
  * way, so the UI must not re-derive or re-smooth them.
  */
 
+// Event names: must match `protocol::events` in engine/protocol/src/events.rs.
+export const TRANSFER_STARTED = 'transfer-started'
+export const TRANSFER_PROGRESS = 'transfer-progress'
+export const TRANSFER_COMPLETED = 'transfer-completed'
+export const TRANSFER_FAILED = 'transfer-failed'
+export const RECEIVE_STARTED = 'receive-started'
+export const RECEIVE_PROGRESS = 'receive-progress'
+export const RECEIVE_FILE_METADATA = 'receive-file-metadata'
+export const RECEIVE_FILE_NAMES = 'receive-file-names'
+export const RECEIVE_CONFLICTS = 'receive-conflicts'
+export const RECEIVE_COMPLETED = 'receive-completed'
+export const RELAY_FELL_BACK = 'relay-fell-back'
+
 export type TransferProgressUpdate = {
 	bytesTransferred: number
 	totalBytes: number

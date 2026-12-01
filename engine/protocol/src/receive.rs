@@ -1,3 +1,4 @@
+use crate::events;
 use crate::send::METADATA_ALPN;
 use crate::progress::{
     duration_ms, split_child_sizes, EmitThrottle, SpeedMeter, PROGRESS_MIN_BYTES,
@@ -40,13 +41,11 @@ fn emit_progress_event(
     speed_bps: f64,
 ) {
     if let Some(handle) = app_handle {
-        let event_name = "receive-progress";
-
         let payload =
             crate::progress::format_progress_payload(bytes_transferred, total_bytes, speed_bps);
 
         // Emit the event with appropriate payload
-        if let Err(e) = handle.emit_event_with_payload(event_name, &payload) {
+        if let Err(e) = handle.emit_event_with_payload(events::RECEIVE_PROGRESS, &payload) {
             tracing::warn!("Failed to emit progress event: {}", e);
         }
     }
@@ -100,7 +99,7 @@ async fn receive_metadata<S: AsyncReadExt + Unpin>(
     // Emit event with file metadata
     if let Some(emitter) = app_handle {
         if let Ok(payload) = serde_json::to_string(&metadata) {
-            if let Err(e) = emitter.emit_event_with_payload("receive-file-metadata", &payload) {
+            if let Err(e) = emitter.emit_event_with_payload(events::RECEIVE_FILE_METADATA, &payload) {
                 tracing::warn!("Failed to emit file metadata event: {}", e);
             }
         } else {
@@ -132,7 +131,7 @@ pub async fn download_to_store(
     let local = db.remote().local(hash_and_format).await?;
 
     let (stats, total_files, payload_size, download_duration_ms) = if !local.is_complete() {
-        emit_event(app_handle, "receive-started");
+        emit_event(app_handle, events::RECEIVE_STARTED);
 
         let connection = match endpoint
             .connect(addr.clone(), iroh_blobs::protocol::ALPN)
@@ -225,8 +224,9 @@ pub async fn download_to_store(
         let total_files = local.children().unwrap() - 1;
         let payload_bytes = 0;
 
-        emit_event(app_handle, "receive-started");
-        emit_event(app_handle, "receive-completed");
+        // receive-completed is not emitted here: the caller emits it after export.
+        // Without a started event, history never opens the row.
+        emit_event(app_handle, events::RECEIVE_STARTED);
 
         (Stats::default(), total_files, payload_bytes, 0)
     };
@@ -241,7 +241,7 @@ pub async fn download_to_store(
     if !file_names.is_empty() {
         let file_names_json =
             serde_json::to_string(&file_names).unwrap_or_else(|_| "[]".to_string());
-        emit_event_with_payload(app_handle, "receive-file-names", &file_names_json);
+        emit_event_with_payload(app_handle, events::RECEIVE_FILE_NAMES, &file_names_json);
     }
 
     Ok(DownloadToStoreResult {

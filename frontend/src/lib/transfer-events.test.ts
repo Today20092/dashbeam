@@ -3,7 +3,18 @@ import { test } from 'node:test'
 import {
 	parseCompletionPayload,
 	parseProgressPayload,
+	RECEIVE_COMPLETED,
+	RECEIVE_PROGRESS,
+	RELAY_FELL_BACK,
+	TRANSFER_COMPLETED,
 } from './transfer-events.js'
+
+test('event names match the engine wire names', () => {
+	assert.equal(TRANSFER_COMPLETED, 'transfer-completed')
+	assert.equal(RECEIVE_COMPLETED, 'receive-completed')
+	assert.equal(RECEIVE_PROGRESS, 'receive-progress')
+	assert.equal(RELAY_FELL_BACK, 'relay-fell-back')
+})
 
 test('parses a progress payload into bytes, total and speed', () => {
 	assert.deepEqual(parseProgressPayload('500:1000:1536000'), {

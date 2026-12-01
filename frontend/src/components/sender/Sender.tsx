@@ -1,6 +1,5 @@
 import { StopCircleIcon } from 'lucide-react'
 import { useEffect } from 'react'
-import { useSender } from '../../hooks/useSender'
 import { useTranslation } from '../../i18n/react-i18next-compat'
 import { useSenderStore } from '../../store/sender-store'
 import { TransferSuccessScreen } from '../common/TransferSuccessScreen'
@@ -17,6 +16,7 @@ import { Button } from '../ui/button'
 import { DragDrop } from './DragDrop'
 import { ShareActionCard } from './ShareActionCard'
 import { SharingActiveCard } from './SharingActiveCard'
+import { useSenderContext } from './SenderProvider'
 import { UnfinishedSends } from './UnfinishedSends'
 
 interface SenderProps {
@@ -56,7 +56,7 @@ export function Sender({ onTransferStateChange }: SenderProps) {
 		closeAlert,
 		resetForNewTransfer,
 		resumeSend,
-	} = useSender()
+	} = useSenderContext()
 
 	const { t } = useTranslation()
 	const setIsBroadcastMode = useSenderStore((state) => state.setIsBroadcastMode)

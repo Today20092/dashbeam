@@ -27,6 +27,23 @@ pub fn build_control_connect_addr(
     addr
 }
 
+/// Payload for `paired-invite-received`. Every invite reader builds it here.
+pub fn paired_invite_received_payload(
+    remote_endpoint_id: &str,
+    blob_ticket: &str,
+    file_count: u32,
+    total_size: u64,
+    sender_name: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "blob_ticket": blob_ticket,
+        "file_count": file_count,
+        "total_size": total_size,
+        "sender_name": sender_name,
+        "remote_endpoint_id": remote_endpoint_id,
+    })
+}
+
 /// Emit `paired-invite-received` to the frontend (shared by inbound and outbound readers).
 pub fn emit_paired_invite_received(
     app_handle: &AppHandle,
@@ -36,13 +53,13 @@ pub fn emit_paired_invite_received(
     total_size: u64,
     sender_name: &str,
 ) {
-    let payload = serde_json::json!({
-        "blob_ticket": blob_ticket,
-        "file_count": file_count,
-        "total_size": total_size,
-        "sender_name": sender_name,
-        "remote_endpoint_id": remote_endpoint_id,
-    });
+    let payload = paired_invite_received_payload(
+        remote_endpoint_id,
+        blob_ticket,
+        file_count,
+        total_size,
+        sender_name,
+    );
 
     let Some(handle) = app_handle else {
         return;
@@ -112,6 +129,63 @@ pub fn emit_paired_invite_response(
     let _ = handle.emit_event_with_payload("paired-invite-response", &payload.to_string());
 }
 
+/// Payload for `device-unpaired` when the peer unpaired us (its signed `Forget`).
+pub fn device_unpaired_remote_payload(endpoint_id: &str, display_name: &str) -> serde_json::Value {
+    serde_json::json!({
+        "endpoint_id": endpoint_id,
+        "display_name": display_name,
+        "reason": "remote",
+    })
+}
+
+/// Payload for `device-unpaired` when this device forgot the peer. It has no
+/// `display_name` key, unlike the remote variant.
+pub fn device_unpaired_local_payload(endpoint_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "endpoint_id": endpoint_id,
+        "reason": "local",
+    })
+}
+
+/// Emit `device-unpaired` for a remote unpair (the peer sent `Forget`, or refused us as unpaired).
+pub fn emit_device_unpaired_remote(app_handle: &AppHandle, endpoint_id: &str, display_name: &str) {
+    let payload = device_unpaired_remote_payload(endpoint_id, display_name);
+    let Some(handle) = app_handle else {
+        return;
+    };
+    let _ = handle.emit_event_with_payload("device-unpaired", &payload.to_string());
+}
+
+/// Emit `device-unpaired` for a local forget.
+pub fn emit_device_unpaired_local(app_handle: &AppHandle, endpoint_id: &str) {
+    let payload = device_unpaired_local_payload(endpoint_id);
+    let Some(handle) = app_handle else {
+        return;
+    };
+    let _ = handle.emit_event_with_payload("device-unpaired", &payload.to_string());
+}
+
+/// Applies a peer's `Recognition`. Only a signature that verifies against this
+/// connection's keying material touches the record and marks the peer online.
+/// Returns whether the signature verified.
+pub fn apply_recognition(
+    presence: &Arc<std::sync::RwLock<HashMap<String, bool>>>,
+    app_handle: &AppHandle,
+    paired_store: &PairedDeviceStore,
+    remote: &EndpointId,
+    keying: &[u8],
+    signature: &str,
+) -> bool {
+    if !protocol::verify_challenge(remote, keying, signature) {
+        return false;
+    }
+    let remote_id = remote.to_string();
+    let now = protocol::identity::unix_now_ms();
+    let _ = paired_store.touch(&remote_id, now);
+    set_presence(presence, app_handle, paired_store, &remote_id, true);
+    true
+}
+
 pub fn set_presence(
     presence: &Arc<std::sync::RwLock<HashMap<String, bool>>>,
     app_handle: &AppHandle,
@@ -147,5 +221,81 @@ pub fn set_presence(
 
     if let Some(handle) = app_handle {
         let _ = handle.emit_event_with_payload("paired-device-presence", &payload.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paired_invite_payload_has_exact_keys() {
+        let payload = paired_invite_received_payload("peer", "ticket", 3, 42, "Sender");
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "blob_ticket": "ticket",
+                "file_count": 3,
+                "total_size": 42,
+                "sender_name": "Sender",
+                "remote_endpoint_id": "peer",
+            })
+        );
+    }
+
+    #[test]
+    fn remote_unpaired_payload_has_exact_keys() {
+        let payload = device_unpaired_remote_payload("peer", "Phone");
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "endpoint_id": "peer",
+                "display_name": "Phone",
+                "reason": "remote",
+            })
+        );
+    }
+
+    #[test]
+    fn local_unpaired_payload_has_no_display_name() {
+        let payload = device_unpaired_local_payload("peer");
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "endpoint_id": "peer",
+                "reason": "local",
+            })
+        );
+        assert!(payload.get("display_name").is_none());
+    }
+
+    #[test]
+    fn recognition_with_bad_signature_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        let presence = Arc::new(std::sync::RwLock::new(HashMap::new()));
+        let remote = iroh::SecretKey::generate().public();
+
+        let verified = apply_recognition(&presence, &None, &store, &remote, b"keying", "00");
+
+        assert!(!verified);
+        assert!(presence.read().unwrap().is_empty());
+    }
+
+    #[test]
+    fn recognition_with_valid_signature_marks_peer_online() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        let presence = Arc::new(std::sync::RwLock::new(HashMap::new()));
+        let secret = iroh::SecretKey::generate();
+        let remote = secret.public();
+        let keying = b"keying";
+        let signature = protocol::sign_challenge(&secret, keying);
+
+        let verified = apply_recognition(&presence, &None, &store, &remote, keying, &signature);
+
+        assert!(verified);
+        let map = presence.read().unwrap();
+        assert_eq!(map.get(&remote.to_string()), Some(&true));
     }
 }

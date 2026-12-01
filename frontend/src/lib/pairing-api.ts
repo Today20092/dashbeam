@@ -353,17 +353,8 @@ export function isTrustedDevice(
 	return device.trusted === true
 }
 
-/**
- * True when `endpointId` already has a paired-device record — routes an invite
- * to the paired dialog rather than the Nearby fingerprint one.
- */
-export function isKnownPairedEndpoint(
-	devices: Pick<PairedDevice, 'endpoint_id'>[],
-	endpointId: string
-): boolean {
-	const id = endpointId.toLowerCase()
-	return devices.some((device) => device.endpoint_id.toLowerCase() === id)
-}
+/** Re-exported: the known-device rule lives in `invite-routing`, which is testable. */
+export { isKnownPairedEndpoint } from './invite-routing'
 
 /** 0 = online+active, 1 = offline+active, 2 = unpaired */
 export function pairedDeviceListRank(

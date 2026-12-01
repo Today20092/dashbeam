@@ -252,19 +252,14 @@ impl ControlProtocol {
                         continue;
                     }
                     invite_received = true;
-                    let payload = serde_json::json!({
-                        "blob_ticket": blob_ticket,
-                        "file_count": file_count,
-                        "total_size": total_size,
-                        "sender_name": sender_name,
-                        "remote_endpoint_id": remote.to_string(),
-                    });
-                    if let Some(handle) = &self.ctx.app_handle {
-                        let _ = handle.emit_event_with_payload(
-                            "paired-invite-received",
-                            &payload.to_string(),
-                        );
-                    }
+                    crate::pairing_util::emit_paired_invite_received(
+                        &self.ctx.app_handle,
+                        &remote.to_string(),
+                        &blob_ticket,
+                        file_count,
+                        total_size,
+                        &sender_name,
+                    );
                 }
                 ControlMessage::InviteResponse { response, .. } => {
                     let response_str = match response {
@@ -281,55 +276,17 @@ impl ControlProtocol {
                     );
                 }
                 ControlMessage::Recognition { signature } => {
-                    if verify_challenge(&remote, &keying, &signature) {
-
-                        let now = protocol::identity::unix_now_ms();
-                        let _ = self.ctx.paired_store.touch(&remote.to_string(), now);
-                        set_presence(
-                            &self.ctx.presence,
-                            &self.ctx.app_handle,
-                            &self.ctx.paired_store,
-                            &remote.to_string(),
-                            true
-                        );
-                    }
+                    crate::pairing_util::apply_recognition(
+                        &self.ctx.presence,
+                        &self.ctx.app_handle,
+                        &self.ctx.paired_store,
+                        &remote,
+                        &keying,
+                        &signature,
+                    );
                 }
                 ControlMessage::Forget { signature } => {
-                    if verify_challenge(&remote, &keying, &signature) {
-
-                        if let Ok(Some(device)) = self
-                            .ctx
-                            .paired_store
-                            .mark_unpaired_remotely(&remote.to_string())
-                        {
-                            {
-                                let mut access = self.ctx.access.write().await;
-                                access.allowed.remove(&remote);
-                            }
-                            set_presence(
-                                &self.ctx.presence,
-                                &self.ctx.app_handle,
-                                &self.ctx.paired_store,
-                                &remote.to_string(),
-                                false
-                            );
-                            self.ctx
-                                .paired_connections
-                                .forget(&remote.to_string())
-                                .await;
-                            let payload = serde_json::json!({
-                                "endpoint_id": device.endpoint_id,
-                                "display_name": device.display_name,
-                                "reason": "remote",
-                            });
-                            if let Some(handle) = &self.ctx.app_handle {
-                                let _ = handle.emit_event_with_payload(
-                                    "device-unpaired",
-                                    &payload.to_string(),
-                                );
-                            }
-                        }
-                    }
+                    self.apply_peer_forget(&remote, &keying, &signature).await;
                 }
                 ControlMessage::WhoAreYou
                 | ControlMessage::Identity { .. }
@@ -621,59 +578,17 @@ impl ControlProtocol {
                 );
             }
             ControlMessage::Recognition { signature } => {
-
-                if verify_challenge(remote, keying, &signature) {
-
-                    let now = protocol::identity::unix_now_ms();
-                    let _ = self
-                        .ctx
-                        .paired_store
-                        .touch(&remote.to_string(), now);
-                    set_presence(
-                        &self.ctx.presence,
-                        &self.ctx.app_handle,
-                        &self.ctx.paired_store,
-                        &remote.to_string(),
-                        true
-                    );
-                }
+                crate::pairing_util::apply_recognition(
+                    &self.ctx.presence,
+                    &self.ctx.app_handle,
+                    &self.ctx.paired_store,
+                    remote,
+                    keying,
+                    &signature,
+                );
             }
             ControlMessage::Forget { signature } => {
-
-                if verify_challenge(remote, keying, &signature) {
-
-                    let marked = self
-                        .ctx
-                        .paired_store
-                        .mark_unpaired_remotely(&remote.to_string());
-                    if let Ok(Some(device)) = marked {
-                        {
-                            let mut access = self.ctx.access.write().await;
-                            access.allowed.remove(remote);
-                        }
-                        set_presence(
-                            &self.ctx.presence,
-                            &self.ctx.app_handle,
-                            &self.ctx.paired_store,
-                            &remote.to_string(),
-                            false
-                        );
-                        self.ctx.paired_connections.forget(&remote.to_string()).await;
-                        let payload = serde_json::json!({
-                            "endpoint_id": device.endpoint_id,
-                            "display_name": device.display_name,
-                            "reason": "remote",
-                        });
-                        if let Some(handle) = &self.ctx.app_handle {
-
-                            let _ = handle.emit_event_with_payload(
-                                "device-unpaired",
-                                &payload.to_string(),
-                            );
-                        }
-                    }
-                    return true;
-                }
+                return self.apply_peer_forget(remote, keying, &signature).await;
             }
             _other => {
 
@@ -743,6 +658,34 @@ impl ControlProtocol {
             .map(|d| d.display_name)
             .unwrap_or_default();
         crate::pairing_util::emit_device_paired(&self.ctx.app_handle, &display_name);
+    }
+
+    /// Applies a peer's signed `Forget`: marks the record unpaired-remotely,
+    /// drops the allowlist entry and presence, and emits `device-unpaired`.
+    /// Returns false when the signature does not verify, so callers can tell
+    /// a genuine unpair (which closes the session) from a forged one.
+    async fn apply_peer_forget(&self, remote: &EndpointId, keying: &[u8], signature: &str) -> bool {
+        if !protocol::verify_challenge(remote, keying, signature) {
+            return false;
+        }
+        let remote_id = remote.to_string();
+        if let Ok(Some(device)) = self.ctx.paired_store.mark_unpaired_remotely(&remote_id) {
+            self.ctx.access.write().await.allowed.remove(remote);
+            set_presence(
+                &self.ctx.presence,
+                &self.ctx.app_handle,
+                &self.ctx.paired_store,
+                &remote_id,
+                false,
+            );
+            self.ctx.paired_connections.forget(&remote_id).await;
+            crate::pairing_util::emit_device_unpaired_remote(
+                &self.ctx.app_handle,
+                &device.endpoint_id,
+                &device.display_name,
+            );
+        }
+        true
     }
 
     async fn is_allowed(&self, remote: &EndpointId) -> bool {
@@ -1159,13 +1102,7 @@ impl NodeService {
             endpoint_id,
             false
         );
-        if let Some(handle) = &self.app_handle {
-            let payload = serde_json::json!({
-                "endpoint_id": endpoint_id,
-                "reason": "local",
-            });
-            let _ = handle.emit_event_with_payload("device-unpaired", &payload.to_string());
-        }
+        crate::pairing_util::emit_device_unpaired_local(&self.app_handle, endpoint_id);
 
         Ok(())
     }

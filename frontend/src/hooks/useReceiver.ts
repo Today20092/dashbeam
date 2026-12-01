@@ -42,6 +42,11 @@ import type { AlertDialogState, AlertType } from '../types/ui'
 import {
 	parseCompletionPayload,
 	parseProgressPayload,
+	RECEIVE_COMPLETED,
+	RECEIVE_CONFLICTS,
+	RECEIVE_FILE_NAMES,
+	RECEIVE_PROGRESS,
+	RECEIVE_STARTED,
 } from '../lib/transfer-events'
 
 interface BackendFileMetadata {
@@ -368,7 +373,7 @@ export function useReceiver(): UseReceiverReturn {
 		}
 
 		const setupListeners = async () => {
-			await registerListener('receive-started', () => {
+			await registerListener(RECEIVE_STARTED, () => {
 				if (transferSeqRef.current === 0) return
 				setIsTransporting(true)
 				setIsCompleted(false)
@@ -376,7 +381,7 @@ export function useReceiver(): UseReceiverReturn {
 				setTransferProgress(null)
 			})
 
-			await registerListener('receive-progress', (event: any) => {
+			await registerListener(RECEIVE_PROGRESS, (event: any) => {
 				if (transferSeqRef.current === 0) return
 				try {
 					// The engine already windows the speed and derives the ETA
@@ -390,7 +395,7 @@ export function useReceiver(): UseReceiverReturn {
 				}
 			})
 
-			await registerListener('receive-file-names', (event: any) => {
+			await registerListener(RECEIVE_FILE_NAMES, (event: any) => {
 				if (transferSeqRef.current === 0) return
 				try {
 					const payload = event.payload as string
@@ -466,7 +471,7 @@ export function useReceiver(): UseReceiverReturn {
 				setIsExportPending(false)
 			})
 
-			await registerListener('receive-conflicts', (event: any) => {
+			await registerListener(RECEIVE_CONFLICTS, (event: any) => {
 				if (transferSeqRef.current === 0) return
 				try {
 					const payload = event.payload as string
@@ -495,7 +500,7 @@ export function useReceiver(): UseReceiverReturn {
 				}
 			})
 
-			await registerListener('receive-completed', (event: any) => {
+			await registerListener(RECEIVE_COMPLETED, (event: any) => {
 				if (transferSeqRef.current === 0) return
 				setIsTransporting(false)
 				setIsCompleted(true)

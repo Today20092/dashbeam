@@ -1,3 +1,4 @@
+use crate::events::{self, TransferCompletion};
 use crate::progress::{
     EmitThrottle, ShareProgress, SpeedMeter, TransferClock, PROGRESS_MIN_BYTES, PROGRESS_MIN_SECS,
     SPEED_WINDOW_SECS,
@@ -133,10 +134,8 @@ fn emit_progress_event(
     speed_bps: f64,
 ) {
     if let Some(handle) = app_handle {
-        let event_name = "transfer-progress";
-
         let payload = crate::progress::format_progress_payload(bytes_transferred, total_size, speed_bps);
-        if let Err(e) = handle.emit_event_with_payload(event_name, &payload) {
+        if let Err(e) = handle.emit_event_with_payload(events::TRANSFER_PROGRESS, &payload) {
             tracing::warn!("Failed to emit progress event: {}", e);
         }
     }
@@ -343,13 +342,18 @@ fn emit_session_progress(app_handle: &AppHandle, session: &SessionProgress, at_s
 
 fn emit_transfer_completed(app_handle: &AppHandle, session: &SessionProgress) {
     let snapshot = session.ledger.snapshot();
-    let payload = serde_json::json!({
-        "durationMs": session.wire_duration_ms(),
-        "bytes": snapshot.bytes,
-        "totalBytes": snapshot.total,
-    });
+    let completion = TransferCompletion {
+        duration_ms: Some(session.wire_duration_ms()),
+        bytes: Some(snapshot.bytes),
+        total_bytes: Some(snapshot.total),
+        ..Default::default()
+    };
+    let Ok(payload) = serde_json::to_string(&completion) else {
+        tracing::warn!("Failed to serialize transfer-completed payload");
+        return;
+    };
     if let Some(handle) = app_handle {
-        if let Err(e) = handle.emit_event_with_payload("transfer-completed", &payload.to_string()) {
+        if let Err(e) = handle.emit_event_with_payload(events::TRANSFER_COMPLETED, &payload) {
             tracing::warn!("Failed to emit transfer-completed: {}", e);
         }
     }
@@ -393,7 +397,7 @@ async fn show_provide_progress_with_logging(
                             });
                             if let Some(handle) = &app_handle {
                                 let _ = handle.emit_event_with_payload(
-                                    "share-peer-connected",
+                                    events::SHARE_PEER_CONNECTED,
                                     &payload.to_string(),
                                 );
                             }
@@ -449,7 +453,7 @@ async fn show_provide_progress_with_logging(
                                             emit_active_connection_count(&app_handle_task, active_count);
 
                                             if !has_emitted_started_task.swap(true, Ordering::SeqCst) {
-                                                emit_event(&app_handle_task, "transfer-started");
+                                                emit_event(&app_handle_task, events::TRANSFER_STARTED);
                                             }
 
                                             transfer_started = true;
@@ -468,7 +472,7 @@ async fn show_provide_progress_with_logging(
                                             emit_active_connection_count(&app_handle_task, active_count);
 
                                             if !has_emitted_started_task.swap(true, Ordering::SeqCst) {
-                                                emit_event(&app_handle_task, "transfer-started");
+                                                emit_event(&app_handle_task, events::TRANSFER_STARTED);
                                             }
                                             transfer_started = true;
                                         }
@@ -582,7 +586,7 @@ async fn show_provide_progress_with_logging(
                                             let active = active_requests_task.load(Ordering::SeqCst);
 
                                             if completed >= active {
-                                                emit_event(&app_handle_task, "transfer-failed");
+                                                emit_event(&app_handle_task, events::TRANSFER_FAILED);
                                             }
                                         }
                                     }

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use engine::events::{self, TransferCompletion};
 use engine::{
     unix_now_ms, EventEmitter, TransferDirection, TransferHistoryStore, TransferPathType,
     TransferPeer, TransferRecord, TransferStatus,
@@ -57,13 +58,13 @@ pub struct CompletionFacts {
 
 impl CompletionFacts {
     pub fn parse(payload: &str) -> Self {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
+        let Ok(completion) = serde_json::from_str::<TransferCompletion>(payload) else {
             return Self::default();
         };
         Self {
-            duration_ms: value.get("durationMs").and_then(|v| v.as_u64()),
-            export_ms: value.get("exportMs").and_then(|v| v.as_u64()),
-            bytes: value.get("bytes").and_then(|v| v.as_u64()),
+            duration_ms: completion.duration_ms,
+            export_ms: completion.export_ms,
+            bytes: completion.bytes,
         }
     }
 }
@@ -315,25 +316,25 @@ impl HistoryRecordingEmitter {
 
     fn note_event(&self, event_name: &str, payload: Option<&str>) {
         match event_name {
-            "transfer-started" | "receive-started" => self.open_row(),
-            "transfer-completed" | "receive-completed" => {
+            events::TRANSFER_STARTED | events::RECEIVE_STARTED => self.open_row(),
+            events::TRANSFER_COMPLETED | events::RECEIVE_COMPLETED => {
                 let facts = payload.map(CompletionFacts::parse).unwrap_or_default();
                 self.finalize(TransferStatus::Completed, facts, None);
             }
-            "transfer-failed" => {
+            events::TRANSFER_FAILED => {
                 self.finalize(TransferStatus::Failed, CompletionFacts::default(), None);
             }
-            "transfer-progress" | "receive-progress" => {
+            events::TRANSFER_PROGRESS | events::RECEIVE_PROGRESS => {
                 if let Some(bytes) = payload.and_then(progress_bytes) {
                     self.lock_row().bytes_transferred = bytes;
                 }
             }
-            "receive-file-names" => {
+            events::RECEIVE_FILE_NAMES => {
                 if let Some(names) = payload.and_then(parse_file_names) {
                     self.lock_row().file_names = names;
                 }
             }
-            "share-peer-connected" => {
+            events::SHARE_PEER_CONNECTED => {
                 let mut row = self.lock_row();
                 row.peer_count = row.peer_count.saturating_add(1);
             }

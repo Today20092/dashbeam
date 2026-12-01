@@ -1,8 +1,6 @@
 import { useTranslation } from '../../i18n/react-i18next-compat'
-import {
-	type UnfinishedSend,
-	useUnfinishedSendsStore,
-} from '../../store/unfinished-sends-store'
+import type { UnfinishedSend } from '../../lib/resumable-selection'
+import { useUnfinishedSendsStore } from '../../store/unfinished-sends-store'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 

@@ -6,10 +6,10 @@ import { listen } from '@/lib/platform-api'
 import { formatFileSize } from '@/lib/utils'
 import { shortFingerprint } from '@/lib/fingerprint'
 import {
-	isKnownPairedEndpoint,
 	respondNearbyInvite,
 	type PairedInvitePayload,
 } from '@/lib/pairing-api'
+import { decideInvite, parseInvitePayload } from '@/lib/invite-routing'
 import {
 	pairingDataHydrated,
 	usePairingDataStore,
@@ -53,23 +53,18 @@ export function NearbyInviteDialog() {
 			const stop = await listen(
 				'paired-invite-received',
 				(event: { payload: unknown }) => {
-					let payload: PairedInvitePayload
-					try {
-						payload = JSON.parse(String(event.payload)) as PairedInvitePayload
-					} catch {
-						// Ignore malformed invite payloads
-						return
-					}
+					// Ignore malformed invite payloads
+					const payload = parseInvitePayload(event.payload)
+					if (!payload) return
 					void (async () => {
 						// Wait for `devices` to hydrate, or a paired sender's invite
 						// shows here as "unverified" instead of in `PairedInviteDialog`.
 						await pairingDataHydrated()
 						if (disposed) return
 						const { devices } = usePairingDataStore.getState()
-						if (isKnownPairedEndpoint(devices, payload.remote_endpoint_id)) {
-							return
+						if (decideInvite(payload, devices).surface === 'nearby-dialog') {
+							setInvite(payload)
 						}
-						setInvite(payload)
 					})()
 				}
 			)

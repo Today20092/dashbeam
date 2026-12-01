@@ -17,6 +17,7 @@ mod logging;
 mod platform;
 #[cfg(target_os = "android")]
 mod presence_service;
+mod session;
 mod state;
 #[cfg(desktop)]
 mod tray;
@@ -152,7 +153,6 @@ pub fn run() {
         .plugin(tauri_plugin_native_utils::init())
         .manage(Arc::new(tokio::sync::Mutex::new(app_state_initial())))
         .invoke_handler(tauri::generate_handler![
-            start_sharing,
             send_items,
             stop_sharing,
             receive_file,
@@ -166,7 +166,6 @@ pub fn run() {
             get_sharing_status,
             check_path_type,
             get_paths_mime_types,
-            get_transport_status,
             get_file_size,
             #[cfg(desktop)]
             focus_main_window,
