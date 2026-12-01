@@ -19,7 +19,7 @@ const toneText = {
 	error: 'text-destructive-foreground',
 }
 
-/** A titled list of contacts or own devices. No boxes: rows separated by space, tap a row to open. */
+/** A titled list of contacts or own devices. No boxes: rows separated by space; a row with onClick is one button, and any trailing action sits beside it. */
 export function ContactList({
 	label,
 	rows,
@@ -39,13 +39,9 @@ export function ContactList({
 			)}
 			<ul className="-mx-2 flex flex-col">
 				{rows.map(
-					({ contact, status, tone = 'muted', badge, trailing, onClick }) => (
-						<li key={contact.name + contact.device}>
-							<button
-								type="button"
-								onClick={onClick}
-								className="flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-muted/60 active:bg-muted"
-							>
+					({ contact, status, tone = 'muted', badge, trailing, onClick }) => {
+						const body = (
+							<>
 								<ContactFace contact={contact} size={44} showLabel={false} />
 								<span className="min-w-0 flex-1">
 									<span className="flex items-center gap-1.5 truncate font-medium text-sm">
@@ -67,12 +63,37 @@ export function ContactList({
 										{status}
 									</span>
 								</span>
-								{trailing ?? (
+								{onClick && trailing === undefined && (
 									<CaretRightIcon className="size-4 text-muted-foreground" />
 								)}
-							</button>
-						</li>
-					)
+							</>
+						)
+						const rowClass =
+							'flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-2 py-2 text-left'
+						// A trailing action sits beside the row button, never inside it.
+						return (
+							<li
+								key={contact.name + contact.device}
+								className="flex items-center gap-2"
+							>
+								{onClick ? (
+									<button
+										type="button"
+										onClick={onClick}
+										className={cn(
+											rowClass,
+											'transition-colors hover:bg-muted/60 active:bg-muted'
+										)}
+									>
+										{body}
+									</button>
+								) : (
+									<div className={rowClass}>{body}</div>
+								)}
+								{trailing && <div className="shrink-0 pe-2">{trailing}</div>}
+							</li>
+						)
+					}
 				)}
 			</ul>
 		</section>
