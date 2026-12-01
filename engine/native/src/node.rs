@@ -58,7 +58,9 @@ pub(crate) struct AccessState {
 /// See [`AccessState::node_offers`].
 #[derive(Debug, Clone)]
 pub(crate) struct NodeOffer {
-    sender: EndpointId,
+    /// `None` once two senders offered the same ticket: we can't tell which
+    /// is real, so neither is used and the ticket itself is received.
+    sender: Option<EndpointId>,
     /// A paired sender that has unpaired us since would refuse us.
     sender_was_paired: bool,
     expires_at: std::time::Instant,
@@ -90,16 +92,19 @@ impl AccessState {
         }
         let now = std::time::Instant::now();
         self.node_offers.retain(|_, offer| offer.expires_at > now);
-        match self.node_offers.get(blob_ticket) {
-            // The first sender keeps a ticket someone else replays.
-            Some(offer) if offer.sender != sender => return,
-            None if self.node_offers.len() >= MAX_NODE_OFFERS => return,
+        let full = self.node_offers.len() >= MAX_NODE_OFFERS;
+        match self.node_offers.get_mut(blob_ticket) {
+            Some(offer) if offer.sender != Some(sender) => {
+                offer.sender = None;
+                return;
+            }
+            None if full => return,
             _ => {}
         }
         self.node_offers.insert(
             blob_ticket.to_string(),
             NodeOffer {
-                sender,
+                sender: Some(sender),
                 sender_was_paired: sender_is_paired,
                 expires_at: now + PENDING_INVITE_TTL,
             },
@@ -112,7 +117,8 @@ impl AccessState {
             .node_offers
             .get(blob_ticket)
             .filter(|offer| offer.expires_at > std::time::Instant::now())?;
-        (!offer.sender_was_paired || self.allowed.contains(&offer.sender)).then_some(offer.sender)
+        let sender = offer.sender?;
+        (!offer.sender_was_paired || self.allowed.contains(&sender)).then_some(sender)
     }
 
     /// Stops trusting `peer`: off the allowlist, and off the served share,
@@ -2025,7 +2031,7 @@ impl NodeService {
             self.blocked.write().await.insert(endpoint_id.to_string());
             if let Ok(id) = EndpointId::from_str(endpoint_id) {
                 self.served_share.revoke(&id);
-                self.access.write().await.node_offers.retain(|_, offer| offer.sender != id);
+                self.access.write().await.node_offers.retain(|_, offer| offer.sender != Some(id));
             }
         }
         self.deliver_invite_response(endpoint_id, false, false)
@@ -2904,7 +2910,7 @@ mod tests {
     }
 
     /// An invite's control-endpoint offer counts only for the connection's
-    /// own id and the same share, can't be taken over by a replaying peer,
+    /// own id and the same share, is dropped once a second sender offers it,
     /// lapses for a sender that unpaired us, and is bounded in number.
     #[test]
     fn node_offers_are_checked_and_bounded() {
@@ -2926,8 +2932,12 @@ mod tests {
 
         state.record_node_offer(sender, false, &share, Some(&ticket(sender, b"a")));
         assert_eq!(state.node_offer(&share), Some(sender));
+        state.record_node_offer(sender, false, &share, Some(&ticket(sender, b"a")));
+        assert_eq!(state.node_offer(&share), Some(sender), "the same sender re-offering");
         state.record_node_offer(other, false, &share, Some(&ticket(other, b"a")));
-        assert_eq!(state.node_offer(&share), Some(sender), "first sender keeps it");
+        assert_eq!(state.node_offer(&share), None, "contested: neither sender is used");
+        state.record_node_offer(sender, false, &share, Some(&ticket(sender, b"a")));
+        assert_eq!(state.node_offer(&share), None, "stays contested");
 
         let paired_share = ticket(share_endpoint, b"p");
         state.allowed.insert(other);
