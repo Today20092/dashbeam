@@ -39,7 +39,9 @@ import { useUnfinishedSendsStore } from '../store/unfinished-sends-store'
 import type { TransferMetadata, TransferProgress } from '../types/transfer'
 import type { AlertType } from '../types/ui'
 import {
+	PEER_PROGRESS,
 	parseCompletionPayload,
+	parsePeerProgress,
 	parseProgressPayload,
 } from '../lib/transfer-events'
 
@@ -90,7 +92,10 @@ export interface UseSenderReturn {
 	showAlert: (title: string, description: string, type?: AlertType) => void
 	closeAlert: () => void
 	resetForNewTransfer: () => Promise<void>
-	resumeSend: (send: UnfinishedSend) => void
+	resumeSend: (
+		send: UnfinishedSend,
+		options?: { reportMissing?: () => void }
+	) => Promise<boolean>
 }
 
 // A share aimed at a device waits this long for presence before it is reported unsent.
@@ -284,6 +289,15 @@ export function useSender(): UseSenderReturn {
 								})
 					if (!payload?.endpoint_id) return
 					setInviteStatus(payload.endpoint_id, null)
+					if (payload.response === 'declined') {
+						useSenderStore.getState().setPeerProgress({
+							endpointId: payload.endpoint_id,
+							bytes: 0,
+							total: 0,
+							speedBps: 0,
+							state: 'declined',
+						})
+					}
 				} catch {
 					// Ignore malformed invite response payloads
 				}
@@ -310,6 +324,11 @@ export function useSender(): UseSenderReturn {
 
 			await subscribe('transfer-failed', () => {
 				transfer.onTransferFailed()
+			})
+
+			await subscribe(PEER_PROGRESS, (event) => {
+				const progress = parsePeerProgress(event.payload)
+				if (progress) transfer.onPeerProgress(progress)
 			})
 		}
 
@@ -562,8 +581,14 @@ export function useSender(): UseSenderReturn {
 		})
 	}
 
-	/** Offers a paused or failed send again; the receiver resumes from what it already has. */
-	const resumeSend = (send: UnfinishedSend) =>
+	/**
+	 * Offers a paused, failed or queued send again; the receiver resumes from what
+	 * it already has. The Outbox passes its own `reportMissing` to flag the record.
+	 */
+	const resumeSend = (
+		send: UnfinishedSend,
+		options: { reportMissing?: () => void } = {}
+	) =>
 		resumeUnfinishedSend(send, {
 			checkPath: (path) => invoke('check_path_type', { path }),
 			offer: () => {
@@ -573,12 +598,14 @@ export function useSender(): UseSenderReturn {
 				setPendingSendTarget(send.endpointId)
 				if (!send.endpointId) void startSharing()
 			},
-			reportMissing: () =>
-				showAlert(
-					t('common:history.row.missingTitle'),
-					t('common:sender.unfinished.missingBody'),
-					'error'
-				),
+			reportMissing:
+				options.reportMissing ??
+				(() =>
+					showAlert(
+						t('common:history.row.missingTitle'),
+						t('common:sender.unfinished.missingBody'),
+						'error'
+					)),
 		})
 
 	// A share aimed at a device (share-sheet shortcut or Resume) starts and offers itself.

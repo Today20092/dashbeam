@@ -7,7 +7,7 @@
 import type { SenderStore } from '../store/sender-store'
 import type { TransferMetadata, TransferProgress } from '../types/transfer'
 import type { RecordContext, UnfinishedInput } from './resumable-selection'
-import type { TransferCompletion } from './transfer-events'
+import type { PeerProgress, TransferCompletion } from './transfer-events'
 
 type Device = { id: string; name: string }
 type AlertText = { title: string; description: string }
@@ -42,6 +42,8 @@ export interface OutgoingTransfer {
 	onProgress(progress: TransferProgress): void
 	onTransferCompleted(completion: TransferCompletion | null): Promise<void>
 	onTransferFailed(): void
+	/** One recipient's progress or outcome (`peer-progress`). */
+	onPeerProgress(progress: PeerProgress): void
 	startSharing(): Promise<void>
 	stopSharing(): Promise<void>
 	/** The current share was offered to a paired or nearby device. */
@@ -58,7 +60,8 @@ export function createOutgoingTransfer(
 	let transferStartTime: number | null = null
 	let progressLoop: unknown = null
 	let wasManuallyStopped = false
-	let offeredTo: Device | null = null
+	/** Devices the current share was offered to, by endpoint id. */
+	const offered = new Map<string, Device>()
 
 	const stopProgressLoop = () => {
 		if (progressLoop !== null) {
@@ -91,6 +94,12 @@ export function createOutgoingTransfer(
 			},
 			{ isWeb: deps.isWeb, now: Date.now() }
 		)
+	}
+
+	/** One record per offered device, or one device-less record (link sends). */
+	const recordForOffers = (status: UnfinishedInput['status']) => {
+		if (!offered.size) return recordUnfinished(status, null)
+		for (const device of offered.values()) recordUnfinished(status, device)
 	}
 
 	/** Completion and failure only count for a transfer that is still running. */
@@ -131,11 +140,12 @@ export function createOutgoingTransfer(
 		if (!isLiveTransfer(state)) return
 
 		stopProgressLoop()
-		// A finished send settles its unfinished record, then clears the offer.
-		unfinished
-			.getState()
-			.settle(state.selectedPaths, offeredTo?.id ?? null)
-		offeredTo = null
+		// A finished send settles its unfinished records, then clears the offers.
+		unfinished.getState().settle(state.selectedPaths, null)
+		for (const id of offered.keys()) {
+			unfinished.getState().settle(state.selectedPaths, id)
+		}
+		offered.clear()
 		if (latestProgress) state.setTransferProgress(latestProgress)
 
 		await new Promise<void>((resolve) => timers.setTimeout(() => resolve(), 10))
@@ -222,7 +232,7 @@ export function createOutgoingTransfer(
 		const endTime = Date.now()
 		const duration = transferStartTime ? endTime - transferStartTime : 0
 
-		recordUnfinished('failed', offeredTo)
+		recordForOffers('failed')
 
 		if (path) {
 			state.setTransferMetadata({
@@ -262,7 +272,8 @@ export function createOutgoingTransfer(
 			transferStartTime = null
 			wasManuallyStopped = false
 			latestProgress = null
-			offeredTo = null
+			offered.clear()
+			state.clearPeerProgress()
 
 			state.setIsLoading(true)
 			const ticket = await invoke<string>('send_items', {
@@ -341,10 +352,10 @@ export function createOutgoingTransfer(
 
 			// Stopping mid-transfer, or after offering to a device that never finished
 			// (often stuck connecting), keeps the selection so it can be resumed.
-			if (wasActiveTransfer || offeredTo) {
-				recordUnfinished('paused', offeredTo)
+			if (wasActiveTransfer || offered.size) {
+				recordForOffers('paused')
 			}
-			offeredTo = null
+			offered.clear()
 
 			await invoke('stop_sharing')
 
@@ -371,15 +382,30 @@ export function createOutgoingTransfer(
 		}
 	}
 
+	const onPeerProgress = (progress: PeerProgress) => {
+		const state = store.getState()
+		if (!state.ticket) return
+		state.setPeerProgress(progress)
+		const device = offered.get(progress.endpointId)
+		if (progress.state === 'completed') {
+			unfinished.getState().settle(state.selectedPaths, device?.id ?? null)
+		} else if (progress.state === 'failed') {
+			// Also covers broadcast and link recipients: a failed peer is kept for
+			// Resume even when the share itself keeps serving others.
+			recordUnfinished('failed', device ?? null)
+		}
+	}
+
 	return {
 		onTransferStarted,
+		onPeerProgress,
 		onProgress,
 		onTransferCompleted,
 		onTransferFailed,
 		startSharing,
 		stopSharing,
 		markOffered: (device) => {
-			offeredTo = device
+			offered.set(device.id, device)
 		},
 		dispose: stopProgressLoop,
 	}
