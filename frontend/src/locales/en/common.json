@@ -1,6 +1,40 @@
 {
 	"appTitle": "DashBeam",
 	"send": "Send",
+	"sendScreen": {
+		"title": "Send",
+		"sendTo": "Send to",
+		"add": "Add",
+		"sendToOne": "Send to {{name}}",
+		"sendToMany": "Send to {{name}} + {{count}}",
+		"pickWho": "Pick who to send to",
+		"shareLink": "Share a link",
+		"sending": "Sending",
+		"sent": "Sent",
+		"cancel": "Cancel",
+		"sendMore": "Send more",
+		"asking": "Asking…",
+		"waitingAccept": "Waiting for them to accept",
+		"delivered": "Delivered",
+		"failed": "Couldn't reach this device",
+		"keepsGoing": "You can close this screen — it keeps going.",
+		"items": "{{count}} items",
+		"photos": "Photos",
+		"files": "Files",
+		"folder": "Folder",
+		"linkNote": "Keep DashBeam open until they finish.",
+		"copyLink": "Copy link",
+		"stop": "Stop",
+		"linkTitle": "Link",
+		"someoneWithLink": "Someone with the link",
+		"stopSharing": "Stop sharing",
+		"emptyTitle": "Send with a tap",
+		"emptyBody": "Add your other devices or the people you send to most.",
+		"addContact": "Add a contact",
+		"unfinishedTitle": "A send didn't finish",
+		"unfinishedBody": "{{name}} stopped before it was delivered.",
+		"seeHistory": "See history"
+	},
 	"webPreview": {
 		"banner": "Preview mode - file transfers require the desktop app.",
 		"transferUnavailable": "File transfer is not available in the web preview. Download the desktop app to send and receive files."
@@ -674,5 +708,96 @@
 			"toggle": "Record transfers",
 			"toggleHint": "Turning this off stops new entries. Anything already recorded stays until you clear it."
 		}
+	},
+	"contacts": {
+		"title": "Contacts",
+		"me": "Me",
+		"online": "Online",
+		"offline": "Offline",
+		"seen": "Seen {{when}}",
+		"acceptsAutomatically": "accepts automatically",
+		"myProfile": "My profile · {{count}} devices",
+		"myDevices": "My devices",
+		"people": "People",
+		"addShort": "+ Add",
+		"addMyDevice": "Add my device",
+		"addDevice": "Add device",
+		"emptyTitle": "Just you so far",
+		"emptyBody": "Add your other devices and the people you send to.",
+		"sendTo": "Send to {{name}}",
+		"nameOnDevice": "Name on this device",
+		"photo": "Photo",
+		"initials": "Initials",
+		"acceptWithoutAsking": "Accept without asking",
+		"isMyDevice": "This is my device",
+		"isMyDeviceHint": "Shown under My devices",
+		"remove": "Remove contact",
+		"save": "Save",
+		"failed": "That didn’t work. Try again.",
+		"editName": "Edit name",
+		"yourName": "Your name",
+		"addPhotoSoon": "Photos are coming later",
+		"onlyContactsSee": "Only your contacts see your name.",
+		"thisDevice": "This device",
+		"add": {
+			"title": "Add a contact",
+			"tabQr": "My QR",
+			"tabNearby": "Nearby",
+			"tabLink": "Link",
+			"qrNote": "Ask them to paste this code in DashBeam → Add a contact.",
+			"deviceNote": "On your other device: Add a contact → paste this code.",
+			"noCode": "Your code isn’t ready yet.",
+			"pastePlaceholder": "Paste their code",
+			"join": "Add",
+			"copied": "Code copied",
+			"add": "Add",
+			"onThisNetwork": "On this Wi-Fi",
+			"nearbyEmpty": "No one nearby right now.",
+			"nearbyNote": "Names and photos appear after you’re connected.",
+			"linkUnavailable": "Links aren’t available yet",
+			"linkUnavailableBody": "For now, copy your code from My QR and send it in any chat.",
+			"added": "{{name}} added",
+			"deviceAdded": "{{name}} is yours now",
+			"done": "Done"
+		},
+		"request": {
+			"title": "New contact",
+			"wantsToAdd": "{{name}} wants to add you",
+			"codeHint": "{{name}}’s screen should show the same code. Accept only if it matches."
+		},
+		"verify": {
+			"title": "Check the code",
+			"codeHint": "{{name}}’s screen should show the same code."
+		}
+	},
+	"receiveScreen": {
+		"title": "Receive",
+		"receive": "Receive",
+		"placeholder": "Paste a DashBeam link",
+		"linkLabel": "DashBeam link",
+		"iosTitle": "Keep DashBeam open to receive",
+		"iosBody": "iPhone pauses apps in the background. Your contacts can still send when you open it.",
+		"sender": "Sender",
+		"receiving": "Receiving",
+		"received": "Received",
+		"stopped": "Stopped",
+		"done": "Done",
+		"showInFolder": "Show in folder"
+	},
+	"incomingRequest": {
+		"title": "{{name}} wants to send you",
+		"files": "{{count}} file(s)",
+		"savesTo": "saves to {{path}}"
+	},
+	"outboxScreen": {
+		"title": "Outbox",
+		"emptyTitle": "Nothing waiting",
+		"emptyBody": "Sends that don’t finish will show up here.",
+		"notQueued": "These won’t send by themselves yet. Send them again from Send."
+	},
+	"settingsScreen": {
+		"title": "Settings",
+		"receiving": "Receiving",
+		"app": "App"
 	}
 }

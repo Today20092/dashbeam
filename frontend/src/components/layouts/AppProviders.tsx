@@ -1,10 +1,10 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TranslationProvider } from '@/i18n'
 import { IS_WEB } from '@/lib/platform'
 import { WEB_APP_PORTAL_ID } from '@/lib/platformStyles'
 import { AppThemeProvider } from '../AppThemeProvider'
-import { WebPromoPanel } from '../WebPromoPanel'
 import { AnchoredToastProvider, ToastProvider } from '../ui/toast'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { WebPromoPanel } from '../WebPromoPanel'
 
 const queryClient = new QueryClient()
 

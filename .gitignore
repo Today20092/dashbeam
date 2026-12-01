@@ -137,6 +137,11 @@ src-tauri/gen/*
 docs/*
 !docs/readme/
 !docs/readme/**
+!docs/agents/
+!docs/adr/
+!docs/agents/*.md
+!docs/adr/*.md
+!AGENTS.md
 # User-facing; linked from README and the bug report template
 !docs/troubleshooting.md
 

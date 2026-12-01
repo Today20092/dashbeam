@@ -1,0 +1,550 @@
+import {
+	FileIcon,
+	FolderSimpleIcon,
+	type Icon,
+	ImageIcon,
+} from '@phosphor-icons/react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ScreenShell } from '@/components/layouts/ScreenShell'
+import { TextMorph } from '@/components/motion/text-morph'
+import { type Contact, ContactFace } from '@/components/sections/ContactFace'
+import { DropTarget } from '@/components/sections/DropTarget'
+import { FaceRow } from '@/components/sections/FaceRow'
+import {
+	type Recipient,
+	RecipientProgress,
+} from '@/components/sections/RecipientProgress'
+import { type Item, SelectionCard } from '@/components/sections/SelectionCard'
+import { ShareLink } from '@/components/sections/ShareLink'
+import { StatusNotice } from '@/components/sections/StatusNotice'
+import { UndoSend } from '@/components/sections/UndoSend'
+import { Button } from '@/components/ui/button'
+import {
+	Drawer,
+	DrawerPanel,
+	DrawerPopup,
+	DrawerTitle,
+} from '@/components/ui/drawer'
+import { useDragDrop } from '@/hooks/useDragDrop'
+import { useSelectionDetails } from '@/hooks/useSelectionDetails'
+import { useSender } from '@/hooks/useSender'
+import { useTranslation } from '@/i18n'
+import {
+	formatDeviceTypeLabel,
+	isPairedDeviceActive,
+	type PairedDevice,
+} from '@/lib/pairing-api'
+import { IS_WEB } from '@/lib/platform'
+import { buildReceiveLink } from '@/lib/receive-link'
+import { getPathBaseName, totalSize } from '@/lib/selection-summary'
+import type { TransferRecord } from '@/lib/transfer-history'
+import { listTransferHistory } from '@/lib/transfer-history-api'
+import { copyTextToClipboard, formatFileSize } from '@/lib/utils'
+import { usePairingDataStore } from '@/store/pairing-data-store'
+import { useSenderStore } from '@/store/sender-store'
+
+const UNDO_SECONDS = 5
+
+const toContact = (d: PairedDevice): Contact => ({
+	// engine-gap: contact name/photo — paired device display_name stands in, face = initials
+	name: d.display_name,
+	device: formatDeviceTypeLabel(d.device_type),
+	// engine-gap: mine-vs-contact — no "mine" flag, so own devices can't be shown as such
+	presence: d.online ? 'online' : 'offline',
+})
+
+const canSendTo = (d: PairedDevice) => d.online && isPairedDeviceActive(d)
+
+export function SendPage() {
+	const { t } = useTranslation()
+	const navigate = useNavigate()
+	const sender = useSender()
+	const {
+		viewState,
+		ticket,
+		selectedPaths,
+		pathType,
+		isLoading,
+		transferProgress,
+		alertDialog,
+		pairedInviteStatus,
+		onInvitePairedDevice,
+		handleFileSelect,
+		handleFilesSelect,
+		startSharing,
+		stopSharing,
+		closeAlert,
+		resetForNewTransfer,
+	} = sender
+	const drag = useDragDrop(handleFileSelect, handleFilesSelect)
+	const { mimeTypes, sizes } = useSelectionDetails(selectedPaths)
+
+	// engine-gap: mine-vs-contact — "own devices first" needs a flag; online first instead
+	const allDevices = usePairingDataStore((s) => s.devices)
+	const devices = useMemo(
+		() =>
+			allDevices
+				.filter(isPairedDeviceActive)
+				.sort((a, b) => Number(b.online) - Number(a.online)),
+		[allDevices]
+	)
+	const byId = (id: string) => devices.find((d) => d.endpoint_id === id)
+
+	const [picked, setPicked] = useState<string[]>([])
+	/** Who the current send goes to; null = not sending to contacts. */
+	const [recipients, setRecipients] = useState<string[] | null>(null)
+	const [results, setResults] = useState<Record<string, boolean>>({})
+	const [linkOpen, setLinkOpen] = useState(false)
+	const [faceFirst, setFaceFirst] = useState<string | null>(null)
+	const [undo, setUndo] = useState<{ id: string; left: number } | null>(null)
+	const [unfinished, setUnfinished] = useState<TransferRecord | null>(null)
+	const invitedFor = useRef<string | null>(null)
+
+	// engine-gap: outbox persistence — sends can't be resumed from history (no paths kept)
+	useEffect(() => {
+		listTransferHistory()
+			.then((records) =>
+				setUnfinished(
+					records.find(
+						(r) =>
+							r.direction === 'send' &&
+							(r.status === 'interrupted' || r.status === 'failed')
+					) ?? null
+				)
+			)
+			.catch(() => setUnfinished(null))
+	}, [])
+
+	// Invite every recipient once the share has a ticket. All calls start in the same
+	// tick so the hook's one-invite-at-a-time guard (stale closure) lets each through.
+	useEffect(() => {
+		if (!ticket || !recipients || invitedFor.current === ticket) return
+		invitedFor.current = ticket
+		for (const id of recipients) {
+			onInvitePairedDevice(id).then((ok) =>
+				setResults((r) => ({ ...r, [id]: ok }))
+			)
+		}
+	}, [ticket, recipients, onInvitePairedDevice])
+
+	const send = async (ids: string[]) => {
+		if (!ids.length || !selectedPaths.length) return
+		setResults({})
+		setRecipients(ids)
+		if (!useSenderStore.getState().ticket) {
+			await startSharing()
+			if (!useSenderStore.getState().ticket) setRecipients(null)
+		} else {
+			invitedFor.current = null
+		}
+	}
+
+	// Face-first: picking files after a face sends after a short Undo window.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: send reads fresh store state; re-running per render would reset the timer
+	useEffect(() => {
+		if (!undo) return
+		if (undo.left <= 0) {
+			setUndo(null)
+			void send([undo.id])
+			return
+		}
+		const timer = setTimeout(
+			() => setUndo((u) => u && { ...u, left: u.left - 1 }),
+			1000
+		)
+		return () => clearTimeout(timer)
+	}, [undo])
+
+	const pickFor = async (id: string, browse: () => Promise<void>) => {
+		await browse()
+		if (!useSenderStore.getState().selectedPaths.length) return
+		setFaceFirst(null)
+		setPicked([id])
+		setUndo({ id, left: UNDO_SECONDS })
+	}
+
+	const onFace = (i: number) => {
+		const d = devices[i]
+		if (!d || !canSendTo(d)) return
+		if (!selectedPaths.length) return setFaceFirst(d.endpoint_id)
+		setPicked((p) =>
+			p.includes(d.endpoint_id)
+				? p.filter((x) => x !== d.endpoint_id)
+				: [...p, d.endpoint_id]
+		)
+	}
+
+	const finish = async () => {
+		await resetForNewTransfer()
+		setRecipients(null)
+		setResults({})
+		setPicked([])
+		invitedFor.current = null
+	}
+
+	const cancel = async () => {
+		await stopSharing()
+		setRecipients(null)
+		setResults({})
+		invitedFor.current = null
+	}
+
+	const openLink = async () => {
+		setLinkOpen(true)
+		if (!useSenderStore.getState().ticket) await startSharing()
+	}
+
+	const contacts = devices.map(toContact)
+	const selectedKeys = picked
+		.map(byId)
+		.filter((d): d is PairedDevice => !!d)
+		.map((d) => toContact(d))
+		.map((c) => c.name + (c.device ?? ''))
+	const pct = Math.round(transferProgress?.percentage ?? 0)
+
+	const shareError = alertDialog.isOpen && (
+		<StatusNotice
+			tone="error"
+			title={alertDialog.title}
+			action={
+				<Button size="sm" variant="ghost" onClick={closeAlert}>
+					OK
+				</Button>
+			}
+		>
+			{alertDialog.description}
+		</StatusNotice>
+	)
+
+	// ---------- sending to contacts ----------
+	if (recipients) {
+		const done = viewState === 'SUCCESS'
+		const rows: Recipient[] = recipients.map((id) => {
+			const d = byId(id)
+			const contact = d ? toContact(d) : { name: id.slice(0, 8) }
+			const ok = results[id]
+			const status = pairedInviteStatus[id]
+			if (ok === false)
+				return {
+					contact,
+					value: 0,
+					status: t('common:sendScreen.failed'),
+					tone: 'error',
+				}
+			// engine-gap: multi-recipient fan-out progress — one share-wide progress, shown on every accepted recipient
+			if (done && ok)
+				return {
+					contact,
+					value: 100,
+					status: t('common:sendScreen.delivered'),
+					tone: 'success',
+				}
+			if (viewState === 'TRANSPORTING' && ok)
+				return {
+					contact,
+					value: pct,
+					status: transferProgress?.speedBps
+						? `${formatFileSize(transferProgress.speedBps)}/s`
+						: t('common:sendScreen.sending'),
+				}
+			return {
+				contact,
+				value: 0,
+				status:
+					ok || status === 'sent'
+						? t('common:sendScreen.waitingAccept')
+						: t('common:sendScreen.asking'),
+			}
+		})
+		return (
+			<ScreenShell
+				title={t(done ? 'common:sendScreen.sent' : 'common:sendScreen.sending')}
+				action={
+					done ? (
+						<Button size="lg" onClick={finish}>
+							<TextMorph as="span">{t('common:sendScreen.sendMore')}</TextMorph>
+						</Button>
+					) : (
+						<Button size="lg" variant="ghost" onClick={cancel}>
+							{t('common:sendScreen.cancel')}
+						</Button>
+					)
+				}
+			>
+				{shareError}
+				<RecipientProgress recipients={rows} />
+				{!done && (
+					<p className="text-center text-muted-foreground text-xs">
+						{t('common:sendScreen.keepsGoing')}
+					</p>
+				)}
+			</ScreenShell>
+		)
+	}
+
+	// ---------- someone is downloading from the link ----------
+	if (viewState === 'TRANSPORTING' || viewState === 'SUCCESS') {
+		const done = viewState === 'SUCCESS'
+		return (
+			<ScreenShell
+				title={t('common:sendScreen.linkTitle')}
+				action={
+					<Button
+						size="lg"
+						variant={done ? 'default' : 'ghost'}
+						onClick={finish}
+					>
+						{t(
+							done
+								? 'common:sendScreen.sendMore'
+								: 'common:sendScreen.stopSharing'
+						)}
+					</Button>
+				}
+			>
+				<RecipientProgress
+					recipients={[
+						{
+							contact: { name: t('common:sendScreen.someoneWithLink') },
+							value: done ? 100 : pct,
+							status: done
+								? t('common:sendScreen.delivered')
+								: transferProgress?.speedBps
+									? `${formatFileSize(transferProgress.speedBps)}/s`
+									: t('common:sendScreen.sending'),
+							tone: done ? 'success' : 'default',
+						},
+					]}
+				/>
+			</ScreenShell>
+		)
+	}
+
+	// ---------- idle / picked ----------
+	const hasFiles = selectedPaths.length > 0
+	const first = picked.map(byId).find(Boolean)
+	const items: Item[] = selectedPaths.map((p) => {
+		const mime = mimeTypes[p] ?? ''
+		const size = sizes[p]
+		return {
+			name: getPathBaseName(p),
+			size: typeof size === 'number' ? formatFileSize(size) : '…',
+			kind:
+				selectedPaths.length === 1 && pathType === 'directory'
+					? 'folder'
+					: mime.startsWith('image/')
+						? 'image'
+						: mime.startsWith('video/')
+							? 'video'
+							: 'file',
+		}
+	})
+	const total = totalSize(selectedPaths, sizes)
+	const sendLabel = !first
+		? t('common:sendScreen.pickWho')
+		: picked.length > 1
+			? t('common:sendScreen.sendToMany', {
+					name: first.display_name,
+					count: picked.length - 1,
+				})
+			: t('common:sendScreen.sendToOne', { name: first.display_name })
+	const faceFirstDevice = faceFirst ? byId(faceFirst) : undefined
+	const undoDevice = undo ? byId(undo.id) : undefined
+	const pickers: [string, Icon, () => Promise<void>][] = [
+		// engine-gap: no photo-library picker; Photos opens the file picker
+		[t('common:sendScreen.photos'), ImageIcon, drag.browseFile],
+		[t('common:sendScreen.files'), FileIcon, drag.browseFile],
+		[t('common:sendScreen.folder'), FolderSimpleIcon, drag.browseFolder],
+	]
+
+	return (
+		<>
+			<ScreenShell
+				title={t('common:sendScreen.title')}
+				action={
+					hasFiles && !undo ? (
+						<>
+							<Button size="lg" variant="ghost" onClick={openLink}>
+								{t('common:sendScreen.shareLink')}
+							</Button>
+							<Button
+								size="lg"
+								disabled={!picked.length || isLoading}
+								onClick={() => send(picked)}
+							>
+								<TextMorph as="span">{sendLabel}</TextMorph>
+							</Button>
+						</>
+					) : undefined
+				}
+			>
+				{shareError}
+				{unfinished && (
+					<StatusNotice
+						tone="warning"
+						title={t('common:sendScreen.unfinishedTitle')}
+						action={
+							<Button
+								size="sm"
+								variant="ghost"
+								onClick={() => navigate('/history')}
+							>
+								{t('common:sendScreen.seeHistory')}
+							</Button>
+						}
+					>
+						{t('common:sendScreen.unfinishedBody', {
+							name: unfinished.rootName,
+						})}
+					</StatusNotice>
+				)}
+				{hasFiles && (
+					<SelectionCard
+						title={t('common:sendScreen.items', {
+							count: selectedPaths.length,
+						})}
+						total={total ? formatFileSize(total) : '…'}
+						items={items}
+					/>
+				)}
+				{devices.length ? (
+					<FaceRow
+						label={t('common:sendScreen.sendTo')}
+						contacts={contacts}
+						selected={selectedKeys}
+						add={t('common:sendScreen.add')}
+						onSelect={onFace}
+						onAdd={() => navigate('/settings/devices')}
+					/>
+				) : (
+					<section className="flex flex-col items-center gap-3 py-6 text-center">
+						<div className="flex -space-x-3">
+							{['You', 'Phone', 'Friend'].map((name) => (
+								<ContactFace
+									key={name}
+									contact={{ name }}
+									size={56}
+									showLabel={false}
+								/>
+							))}
+						</div>
+						<h2 className="font-semibold text-lg">
+							{t('common:sendScreen.emptyTitle')}
+						</h2>
+						<p className="max-w-xs text-muted-foreground text-sm">
+							{t('common:sendScreen.emptyBody')}
+						</p>
+						<Button
+							className="rounded-full"
+							onClick={() => navigate('/settings/devices')}
+						>
+							{t('common:sendScreen.addContact')}
+						</Button>
+					</section>
+				)}
+				<DropTarget
+					compact={hasFiles || !devices.length}
+					onFiles={hasFiles ? drag.addMoreFiles : drag.browseFile}
+					onFolder={hasFiles ? drag.addMoreFolders : drag.browseFolder}
+					dragProps={drag.dropzoneDragProps}
+				/>
+				{undo && undoDevice && (
+					<div className="mt-auto">
+						<UndoSend
+							contact={toContact(undoDevice)}
+							what={t('common:sendScreen.items', {
+								count: selectedPaths.length,
+							})}
+							secondsLeft={undo.left}
+							onUndo={() => setUndo(null)}
+						/>
+					</div>
+				)}
+			</ScreenShell>
+
+			<Drawer
+				open={!!faceFirstDevice}
+				onOpenChange={(o) => !o && setFaceFirst(null)}
+			>
+				<DrawerPopup showBar>
+					<DrawerPanel className="flex flex-col gap-4">
+						<DrawerTitle>
+							{faceFirstDevice &&
+								t('common:sendScreen.sendToOne', {
+									name: faceFirstDevice.display_name,
+								})}
+						</DrawerTitle>
+						{faceFirstDevice && (
+							<div className="flex justify-center">
+								<ContactFace
+									contact={toContact(faceFirstDevice)}
+									size={64}
+									selected
+								/>
+							</div>
+						)}
+						<div className="grid grid-cols-3 gap-2">
+							{pickers.map(([label, PickerIcon, browse]) => (
+								<button
+									key={label}
+									type="button"
+									onClick={() => faceFirst && pickFor(faceFirst, browse)}
+									className="flex flex-col items-center gap-1.5 rounded-3xl bg-muted/60 py-4 text-sm active:scale-95"
+								>
+									<PickerIcon weight="fill" className="size-6" />
+									{label}
+								</button>
+							))}
+						</div>
+					</DrawerPanel>
+				</DrawerPopup>
+			</Drawer>
+
+			<Drawer open={linkOpen} onOpenChange={setLinkOpen}>
+				<DrawerPopup showBar>
+					<DrawerPanel className="flex flex-col gap-4">
+						<DrawerTitle>{t('common:sendScreen.shareLink')}</DrawerTitle>
+						{shareError}
+						{ticket && (
+							<ShareLink
+								url={buildReceiveLink(
+									ticket,
+									IS_WEB ? window.location.origin : undefined
+								)}
+								note={t('common:sendScreen.linkNote')}
+							/>
+						)}
+						<div className="flex gap-2 *:flex-1 *:rounded-full">
+							<Button
+								size="lg"
+								variant="secondary"
+								onClick={async () => {
+									setLinkOpen(false)
+									await stopSharing()
+								}}
+							>
+								{t('common:sendScreen.stop')}
+							</Button>
+							<Button
+								size="lg"
+								disabled={!ticket}
+								onClick={() =>
+									ticket &&
+									copyTextToClipboard(
+										buildReceiveLink(
+											ticket,
+											IS_WEB ? window.location.origin : undefined
+										)
+									)
+								}
+							>
+								{t('common:sendScreen.copyLink')}
+							</Button>
+						</div>
+					</DrawerPanel>
+				</DrawerPopup>
+			</Drawer>
+		</>
+	)
+}

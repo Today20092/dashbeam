@@ -1,23 +1,7 @@
 import { Outlet } from 'react-router-dom'
-
-import { AppFooter } from '../AppFooter'
-import { TitleBar } from '../TitleBar'
-import { useTranslation } from '@/i18n'
-import { AppUpdater } from '../common/AppUpdater'
-import { FileCopyProgressDialog } from '../common/FileCopyProgressDialog'
-import { DeviceNodeSync } from '../pairing/DeviceNodeSync'
-import { NearbyInviteDialog } from '../pairing/NearbyInviteDialog'
-import { NearbyPairRequestDialog } from '../pairing/NearbyPairRequestDialog'
-import { NearbyVerificationDialog } from '../pairing/NearbyVerificationDialog'
-import { PairedInviteDialog } from '../pairing/PairedInviteDialog'
-import { ReceiverProvider } from '../receiver/ReceiverProvider'
-import { SenderProvider } from '../sender/SenderProvider'
-import { ContextMenuSync } from '../settings/system-tray/context-menu-toggle'
 import { HAS_CONTEXT_MENU_PLATFORM } from '@/hooks/use-context-menu-support'
 import { useIsWindowsPortable } from '@/hooks/use-windows-portable'
-import { useAutostartFirstRun } from '../../hooks/useAutostartFirstRun'
-import { useShareIntake } from '../../hooks/useShareIntake'
-import { useTrayLabels } from '../../hooks/useTrayLabels'
+import { useTranslation } from '@/i18n'
 import {
 	IS_ANDROID,
 	IS_LINUX,
@@ -28,6 +12,23 @@ import {
 	IS_WEB,
 } from '@/lib/platform'
 import { useCopyProgressStore } from '@/store/copy-progress-store'
+import { useAutostartFirstRun } from '../../hooks/useAutostartFirstRun'
+import { useShareIntake } from '../../hooks/useShareIntake'
+import { useTrayLabels } from '../../hooks/useTrayLabels'
+import { AppFooter } from '../AppFooter'
+import { AppUpdater } from '../common/AppUpdater'
+import { FileCopyProgressDialog } from '../common/FileCopyProgressDialog'
+import { DeviceNodeSync } from '../pairing/DeviceNodeSync'
+import { NearbyInviteDialog } from '../pairing/NearbyInviteDialog'
+import { ReceiverProvider } from '../receiver/ReceiverProvider'
+import { IncomingRequestSheet } from '../sections/IncomingRequestSheet'
+import {
+	PairRequestSheet,
+	VerificationSheet,
+} from '../sections/PairRequestSheet'
+import { SenderProvider } from '../sender/SenderProvider'
+import { ContextMenuSync } from '../settings/system-tray/context-menu-toggle'
+import { TitleBar } from '../TitleBar'
 
 /** Share-sheet intake for the whole app; inside SenderProvider so it can reach the sender. */
 function ShareIntake() {
@@ -64,10 +65,10 @@ export function RootLayout() {
 				{IS_UPDATER_AVAILABLE && !isWindowsPortable && <AppUpdater />}
 				{HAS_CONTEXT_MENU_PLATFORM && <ContextMenuSync />}
 				{IS_PAIRING_CAPABLE && <DeviceNodeSync />}
-				{IS_PAIRING_CAPABLE && <PairedInviteDialog />}
+				{IS_PAIRING_CAPABLE && <IncomingRequestSheet />}
 				{IS_PAIRING_CAPABLE && <NearbyInviteDialog />}
-				{IS_PAIRING_CAPABLE && <NearbyPairRequestDialog />}
-				{IS_PAIRING_CAPABLE && <NearbyVerificationDialog />}
+				{IS_PAIRING_CAPABLE && <PairRequestSheet />}
+				{IS_PAIRING_CAPABLE && <VerificationSheet />}
 				{IS_MOBILE && <ShareIntake />}
 				<CopyProgress />
 				<main
@@ -82,7 +83,9 @@ export function RootLayout() {
 					{IS_MACOS && (
 						<div className="absolute w-full h-10 z-10" data-tauri-drag-region />
 					)}
-					<Outlet />
+					<div className="min-h-0 flex-1">
+						<Outlet />
+					</div>
 					<AppFooter />
 				</main>
 			</SenderProvider>
