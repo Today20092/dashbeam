@@ -6,7 +6,8 @@ use data_encoding::HEXLOWER;
 use iroh::SecretKey;
 use protocol::{
     default_device_type, default_display_name, detect_os, is_placeholder_display_name,
-    normalize_display_name, DeviceMetaFile, PairedDevice, PairedDeviceList, PairingStatus,
+    normalize_display_name, normalize_profile_name, validate_photo, AddedVia, DeviceMetaFile,
+    PairedDevice, PairedDeviceList, PairingStatus, Relationship,
 };
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +46,53 @@ impl DeviceIdentity {
 
     pub fn os(&self) -> String {
         self.meta.read().expect("device meta lock").os.clone()
+    }
+
+    /// `(profile_name, photo, updated_at)`: what this device tells its peers.
+    pub fn profile(&self) -> (String, Option<String>, u64) {
+        let meta = self.meta.read().expect("device meta lock");
+        (meta.profile_name.clone(), meta.photo.clone(), meta.profile_updated_at)
+    }
+
+    /// Sets the person's name and photo. Both are validated here, the trust
+    /// boundary for the UI and for profiles synced from own devices.
+    pub fn set_profile(&self, name: &str, photo: Option<&str>) -> anyhow::Result<DeviceInfo> {
+        self.store_profile(name, photo, protocol::identity::unix_now_ms())
+    }
+
+    /// Adopts a profile synced from one of the user's own devices when it is
+    /// newer than ours. Returns whether anything changed.
+    pub fn adopt_synced_profile(
+        &self,
+        name: &str,
+        photo: Option<&str>,
+        updated_at: u64,
+    ) -> anyhow::Result<bool> {
+        if updated_at <= self.profile().2 {
+            return Ok(false);
+        }
+        self.store_profile(name, photo, updated_at)?;
+        Ok(true)
+    }
+
+    fn store_profile(
+        &self,
+        name: &str,
+        photo: Option<&str>,
+        updated_at: u64,
+    ) -> anyhow::Result<DeviceInfo> {
+        let name = normalize_profile_name(name).map_err(anyhow::Error::msg)?;
+        if let Some(photo) = photo {
+            validate_photo(photo).map_err(anyhow::Error::msg)?;
+        }
+        {
+            let mut meta = self.meta.write().expect("device meta lock");
+            meta.profile_name = name;
+            meta.photo = photo.map(str::to_string);
+            meta.profile_updated_at = updated_at;
+            Self::write_meta(&self.meta_path, &meta)?;
+        }
+        Ok(DeviceInfo::from(self))
     }
 
     pub fn set_display_name(&self, name: &str) -> anyhow::Result<DeviceInfo> {
@@ -111,6 +159,12 @@ impl PairedDeviceStore {
             existing.last_seen_at = device.last_seen_at;
             if device.relay_url.is_some() {
                 existing.relay_url = device.relay_url;
+            }
+            if !device.profile_name.is_empty() {
+                existing.profile_name = device.profile_name;
+            }
+            if device.photo.is_some() {
+                existing.photo = device.photo;
             }
             existing.pairing_status = PairingStatus::Active;
             let saved = existing.clone();
@@ -182,6 +236,58 @@ impl PairedDeviceStore {
             self.write_file(&file)?;
         }
         Ok(())
+    }
+
+    /// Stores a peer's profile. Returns the record when anything changed.
+    pub fn update_profile(
+        &self,
+        endpoint_id: &str,
+        profile_name: &str,
+        photo: Option<&str>,
+    ) -> anyhow::Result<Option<PairedDevice>> {
+        self.modify(endpoint_id, |d| {
+            let changed = d.profile_name != profile_name || d.photo.as_deref() != photo;
+            d.profile_name = profile_name.to_string();
+            d.photo = photo.map(str::to_string);
+            changed
+        })
+    }
+
+    pub fn set_relationship(
+        &self,
+        endpoint_id: &str,
+        relationship: Relationship,
+    ) -> anyhow::Result<PairedDevice> {
+        self.modify(endpoint_id, |d| {
+            let changed = d.relationship != relationship;
+            d.relationship = relationship;
+            changed
+        })?;
+        self.get(endpoint_id)?
+            .ok_or_else(|| anyhow::anyhow!("unknown paired device"))
+    }
+
+    /// Applies `edit` to one record and writes the file if it reports a
+    /// change. `Ok(None)` when unchanged; an error when the device is unknown.
+    fn modify(
+        &self,
+        endpoint_id: &str,
+        edit: impl FnOnce(&mut PairedDevice) -> bool,
+    ) -> anyhow::Result<Option<PairedDevice>> {
+        let _guard = self.lock_file();
+        let mut file = self.read_file()?;
+        let id = endpoint_id.to_lowercase();
+        let device = file
+            .devices
+            .iter_mut()
+            .find(|d| d.endpoint_id.to_lowercase() == id)
+            .ok_or_else(|| anyhow::anyhow!("unknown paired device"))?;
+        if !edit(device) {
+            return Ok(None);
+        }
+        let saved = device.clone();
+        self.write_file(&file)?;
+        Ok(Some(saved))
     }
 
     pub fn mark_unpaired_remotely(&self, endpoint_id: &str) -> anyhow::Result<Option<PairedDevice>> {
@@ -331,6 +437,14 @@ pub struct PairedDeviceInfo {
     pub pairing_status: PairingStatus,
     #[serde(default)]
     pub trusted: bool,
+    #[serde(default)]
+    pub profile_name: String,
+    #[serde(default)]
+    pub photo: Option<String>,
+    #[serde(default)]
+    pub relationship: Relationship,
+    #[serde(default)]
+    pub added_via: AddedVia,
     pub online: bool,
 }
 
@@ -346,6 +460,10 @@ impl PairedDeviceInfo {
             relay_url: device.relay_url,
             pairing_status: device.pairing_status,
             trusted: device.trusted,
+            profile_name: device.profile_name,
+            photo: device.photo,
+            relationship: device.relationship,
+            added_via: device.added_via,
             online,
         }
     }
@@ -363,17 +481,24 @@ pub fn presence_summary(devices: &[PairedDeviceInfo]) -> (usize, usize) {
 }
 
 /// Serializable device info for the frontend.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DeviceInfo {
     pub endpoint_id: String,
     pub display_name: String,
     pub device_type: String,
     pub os: String,
+    #[serde(default)]
+    pub profile_name: String,
+    #[serde(default)]
+    pub photo: Option<String>,
 }
 
 impl From<&DeviceIdentity> for DeviceInfo {
     fn from(id: &DeviceIdentity) -> Self {
+        let (profile_name, photo, _) = id.profile();
         Self {
+            profile_name,
+            photo,
             endpoint_id: id.endpoint_id(),
             display_name: id.display_name(),
             device_type: id.device_type(),
@@ -398,6 +523,10 @@ mod presence_summary_tests {
             relay_url: None,
             pairing_status: status,
             trusted: false,
+            profile_name: String::new(),
+            photo: None,
+            relationship: Default::default(),
+            added_via: Default::default(),
             online,
         }
     }
@@ -433,7 +562,7 @@ mod presence_summary_tests {
 #[cfg(test)]
 mod trust_flag_tests {
     use super::{PairedDeviceInfo, PairedDeviceStore};
-    use protocol::identity::{PairedDevice, PairingStatus};
+    use protocol::identity::{PairedDevice, PairingStatus, Relationship};
 
     fn device(endpoint_id: &str) -> PairedDevice {
         PairedDevice {
@@ -445,7 +574,7 @@ mod trust_flag_tests {
             last_seen_at: 1,
             relay_url: None,
             pairing_status: PairingStatus::Active,
-            trusted: false,
+            ..Default::default()
         }
     }
 
@@ -531,6 +660,53 @@ mod trust_flag_tests {
             store.get("aaaa").unwrap().unwrap().pairing_status,
             PairingStatus::UnpairedRemotely
         );
+    }
+
+    #[test]
+    fn relationship_persists_and_survives_a_re_pair() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+        let saved = store.set_relationship("aaaa", Relationship::Mine).unwrap();
+        assert_eq!(saved.relationship, Relationship::Mine);
+
+        store.remember(device("aaaa")).unwrap();
+        let reopened = PairedDeviceStore::new(dir.path());
+        assert_eq!(
+            reopened.get("aaaa").unwrap().unwrap().relationship,
+            Relationship::Mine
+        );
+        assert!(store.set_relationship("missing", Relationship::Mine).is_err());
+    }
+
+    #[test]
+    fn update_profile_reports_only_real_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PairedDeviceStore::new(dir.path());
+        store.remember(device("aaaa")).unwrap();
+        let photo = Some("data:image/png;base64,AAAA");
+        assert!(store.update_profile("aaaa", "Sara", photo).unwrap().is_some());
+        assert!(store.update_profile("aaaa", "Sara", photo).unwrap().is_none());
+        let stored = store.get("aaaa").unwrap().unwrap();
+        assert_eq!(stored.profile_name, "Sara");
+        assert_eq!(stored.photo.as_deref(), photo);
+    }
+
+    #[test]
+    fn synced_profile_is_adopted_only_when_newer() {
+        let dir = tempfile::tempdir().unwrap();
+        let identity = super::load_or_create_identity(dir.path()).unwrap();
+        identity.set_profile("Ayo", None).unwrap();
+        let ours = identity.profile().2;
+        assert!(!identity.adopt_synced_profile("Old", None, ours).unwrap());
+        assert!(identity
+            .adopt_synced_profile("New", Some("data:image/png;base64,AAAA"), ours + 1)
+            .unwrap());
+        assert_eq!(identity.profile().0, "New");
+        assert!(identity
+            .adopt_synced_profile("Bad", Some("javascript:x"), ours + 2)
+            .is_err());
+        assert_eq!(identity.profile().0, "New");
     }
 
     #[test]

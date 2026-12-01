@@ -1603,6 +1603,68 @@ pub async fn trust_paired_device(
     Ok(device)
 }
 
+/// IPC seam: `profileName` / `photo` map to these parameter names.
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn set_profile(
+    profile_name: String,
+    photo: Option<String>,
+    state: State<'_, AppStateMutex>,
+) -> Result<DeviceInfo, String> {
+    let node = {
+        let guard = state.lock().await;
+        require_node_arc(&guard)?
+    };
+    node.set_profile(&profile_name, photo.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// IPC seam: `endpointId` / `relationship` (`"mine"` | `"contact"`).
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn set_paired_relationship(
+    endpoint_id: String,
+    relationship: engine::Relationship,
+    state: State<'_, AppStateMutex>,
+) -> Result<PairedDeviceInfo, String> {
+    let node = {
+        let guard = state.lock().await;
+        require_node_arc(&guard)?
+    };
+    node.set_paired_relationship(&endpoint_id, relationship)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn create_invite_link(state: State<'_, AppStateMutex>) -> Result<String, String> {
+    let node = {
+        let guard = state.lock().await;
+        require_node_arc(&guard)?
+    };
+    node.create_invite_link().await.map_err(|e| e.to_string())
+}
+
+/// IPC seam: `link` maps to this parameter name.
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn accept_invite_link(
+    link: String,
+    state: State<'_, AppStateMutex>,
+) -> Result<InviteDelivered, String> {
+    let node = {
+        let guard = state.lock().await;
+        require_node_arc(&guard)?
+    };
+    let delivered = node
+        .accept_invite_link(&link)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(InviteDelivered { delivered })
+}
+
 #[cfg(any(desktop, target_os = "android", target_os = "ios"))]
 fn require_node(guard: &crate::state::AppState) -> Result<&NodeService, String> {
     guard.node.as_deref().ok_or_else(|| {

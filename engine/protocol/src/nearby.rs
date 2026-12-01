@@ -62,6 +62,7 @@ pub fn unpaired_message_allowed(msg: &ControlMessage) -> bool {
             | ControlMessage::Invite { .. }
             | ControlMessage::InviteResponse { .. }
             | ControlMessage::PairRequest { .. }
+            | ControlMessage::LinkPairRequest { .. }
     )
 }
 
@@ -140,6 +141,13 @@ mod tests {
             device_type: "laptop".to_string(),
             os: "macos".to_string(),
             signature: "sig".to_string(),
+            profile_name: String::new(),
+            photo: None,
+        }));
+        assert!(!unpaired_message_allowed(&ControlMessage::Profile {
+            profile_name: "n".to_string(),
+            photo: None,
+            updated_at: 0,
         }));
     }
 
