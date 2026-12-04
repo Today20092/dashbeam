@@ -17,6 +17,7 @@ import { Button } from '../ui/button'
 import { DragDrop } from './DragDrop'
 import { ShareActionCard } from './ShareActionCard'
 import { SharingActiveCard } from './SharingActiveCard'
+import { UnfinishedSends } from './UnfinishedSends'
 
 interface SenderProps {
 	onTransferStateChange: (isSharing: boolean) => void
@@ -54,6 +55,7 @@ export function Sender({ onTransferStateChange }: SenderProps) {
 		copyTicket,
 		closeAlert,
 		resetForNewTransfer,
+		resumeSend,
 	} = useSender()
 
 	const { t } = useTranslation()
@@ -101,6 +103,8 @@ export function Sender({ onTransferStateChange }: SenderProps) {
 							isLoading={isLoading}
 							onStartSharing={startSharing}
 						/>
+
+						{!selectedPaths.length && <UnfinishedSends onResume={resumeSend} />}
 					</div>
 				</>
 			)}

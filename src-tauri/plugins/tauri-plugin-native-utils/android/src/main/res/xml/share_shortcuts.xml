@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets the paired-device shortcuts published by set_share_targets appear as
+     direct targets in the system share sheet. The category must match
+     SHARE_TARGET_CATEGORY in NativeUtils.kt. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.dashbeam.android.MainActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="com.dashbeam.category.SEND_TO_DEVICE" />
+    </share-target>
+</shortcuts>

@@ -50,7 +50,7 @@ impl<R: Runtime> NativeUtils<R> {
 }
 
 impl<R: Runtime> NativeUtils<R> {
-    pub fn consume_share_intent(&self, channel: Channel) -> crate::Result<bool> {
+    pub fn consume_share_intent(&self, channel: Channel) -> crate::Result<ShareIntentResponse> {
         self.0
             .run_mobile_plugin("consume_share_intent", SelectItemArgs { channel })
             .map_err(Into::into)
@@ -137,6 +137,14 @@ impl<R: Runtime> NativeUtils<R> {
     pub fn fetch_update_manifest(&self) -> crate::Result<String> {
         self.0
             .run_mobile_plugin("fetch_update_manifest", ())
+            .map_err(Into::into)
+    }
+}
+
+impl<R: Runtime> NativeUtils<R> {
+    pub fn set_share_targets(&self, args: SetShareTargetsArgs) -> crate::Result<()> {
+        self.0
+            .run_mobile_plugin("set_share_targets", args)
             .map_err(Into::into)
     }
 }

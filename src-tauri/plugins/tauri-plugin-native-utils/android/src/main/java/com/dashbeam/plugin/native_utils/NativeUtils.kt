@@ -11,6 +11,9 @@ import android.provider.DocumentsContract
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.annotation.Keep
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -41,6 +44,20 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class SelectorArgs {
     lateinit var channel: Channel
 }
+
+@InvokeArg
+class ShareTarget {
+    var id: String = ""
+    var name: String = ""
+}
+
+@InvokeArg
+class SetShareTargetsArgs {
+    var targets: Array<ShareTarget> = emptyArray()
+}
+
+/** One share-sheet delivery: its files and, via a device shortcut, who to send to. */
+data class ShareBatch(val uris: List<Uri>, val targetId: String?)
 
 @InvokeArg
 class CancelJobArgs(
@@ -90,12 +107,19 @@ data class DownloadFolderSelectionResponse(
 class NativeUtils(private val activity: Activity) : Plugin(activity) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val jobs = ConcurrentHashMap<Long, Pair<Job, String>>()
-    private val pendingShareBatches = ConcurrentLinkedQueue<List<Uri>>()
+    private val pendingShareBatches = ConcurrentLinkedQueue<ShareBatch>()
 
     companion object {
         private const val RW_PERMISSION_FLAGS =
             Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
         private const val SHARE_RECEIVED_EVENT = "shareReceived"
+
+        /** Must match the category in res/xml/share_shortcuts.xml. */
+        private const val SHARE_TARGET_CATEGORY = "com.dashbeam.category.SEND_TO_DEVICE"
+        private const val SHARE_SHORTCUT_PREFIX = "send:"
+
+        /** Copies a paused send may still resume from; older ones are pruned at startup. */
+        private const val FILE_CACHE_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 
         /** Sentinel the Rust side matches to fall back to app-private staging. */
         const val MEDIA_STORE_UNSUPPORTED = "MEDIA_STORE_UNSUPPORTED"
@@ -145,11 +169,39 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
     @Command
     fun consume_share_intent(invoke: Invoke) {
         val args = invoke.parseArgs(SelectorArgs::class.java)
-        val uris = takePendingOrIntentShare()
-            ?: return invoke.resolveObject(false)
+        val batch = takePendingOrIntentShare()
+            ?: return invoke.resolve(JSObject().apply { put("started", false) })
 
-        startUriCopy(uris, args.channel)
-        invoke.resolveObject(true)
+        startUriCopy(batch.uris, args.channel)
+        invoke.resolve(JSObject().apply {
+            put("started", true)
+            put("targetId", batch.targetId)
+        })
+    }
+
+    /** Publishes one share-sheet shortcut per device so a share can name its recipient. */
+    @Command
+    fun set_share_targets(invoke: Invoke) {
+        val args = invoke.parseArgs(SetShareTargetsArgs::class.java)
+        val icon = IconCompat.createWithResource(activity, activity.applicationInfo.icon)
+        val shortcuts = args.targets
+            .filter { it.id.isNotBlank() }
+            .take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(activity))
+            .map { target ->
+                ShortcutInfoCompat.Builder(activity, SHARE_SHORTCUT_PREFIX + target.id)
+                    .setShortLabel(target.name.ifBlank { target.id.take(8) })
+                    .setIcon(icon)
+                    .setLongLived(true)
+                    .setCategories(setOf(SHARE_TARGET_CATEGORY))
+                    .setIntent(Intent(activity, activity.javaClass).setAction(Intent.ACTION_MAIN))
+                    .build()
+            }
+        try {
+            ShortcutManagerCompat.setDynamicShortcuts(activity, shortcuts)
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "Failed to publish share targets")
+        }
     }
 
     @Command
@@ -489,7 +541,10 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
             }
         } else {
             scope.launch {
-                activity.cacheDir.resolve("file_cache").deleteRecursively()
+                val cutoff = System.currentTimeMillis() - FILE_CACHE_MAX_AGE_MS
+                activity.cacheDir.resolve("file_cache").listFiles()
+                    ?.filter { it.lastModified() < cutoff }
+                    ?.forEach { it.deleteRecursively() }
             }
         }
     }
@@ -499,8 +554,8 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
         // Without this, activity.intent stays the old MAIN launcher intent under singleTask.
         activity.intent = intent
 
-        val uris = takeShareUris(intent) ?: return
-        pendingShareBatches.add(uris)
+        val batch = takeShareUris(intent) ?: return
+        pendingShareBatches.add(batch)
         trigger(SHARE_RECEIVED_EVENT, JSObject())
     }
 
@@ -508,8 +563,8 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
         super.onResume()
         // Safety net: if the frontend missed the first event (listener not ready yet),
         // re-advertise any still-unconsumed share when we come to the foreground.
-        val uris = takeShareUris(activity.intent) ?: return
-        pendingShareBatches.add(uris)
+        val batch = takeShareUris(activity.intent) ?: return
+        pendingShareBatches.add(batch)
         trigger(SHARE_RECEIVED_EVENT, JSObject())
     }
 
@@ -595,7 +650,7 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
     }
 
     @Synchronized
-    private fun takePendingOrIntentShare(): List<Uri>? {
+    private fun takePendingOrIntentShare(): ShareBatch? {
         return pendingShareBatches.poll() ?: takeShareUris(activity.intent)
     }
 
@@ -608,10 +663,12 @@ class NativeUtils(private val activity: Activity) : Plugin(activity) {
         return extractShareUris(intent).takeIf { it.isNotEmpty() }
     }
 
-    private fun takeShareUris(intent: Intent?): List<Uri>? {
+    private fun takeShareUris(intent: Intent?): ShareBatch? {
         val uris = peekShareUris(intent) ?: return null
+        val targetId = intent?.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)
+            ?.removePrefix(SHARE_SHORTCUT_PREFIX)
         intent?.action = null
-        return uris
+        return ShareBatch(uris, targetId)
     }
 
     private fun extractShareUris(intent: Intent): List<Uri> {

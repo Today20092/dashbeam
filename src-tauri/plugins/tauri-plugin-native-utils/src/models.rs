@@ -92,3 +92,23 @@ pub struct ExportToMediaStoreResult {
     /// Human-readable destination, e.g. `Download/DashBeam`.
     pub display_path: String,
 }
+
+/// What `consume_share_intent` started; `target_id` names the paired device
+/// when the share came through one of its share-sheet shortcuts.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareIntentResponse {
+    pub started: bool,
+    pub target_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ShareTarget {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SetShareTargetsArgs {
+    pub targets: Vec<ShareTarget>,
+}

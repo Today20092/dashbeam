@@ -11,6 +11,7 @@ import { useTranslation } from '../i18n/react-i18next-compat'
 import type { AlertDialogState, AlertType } from '../types/ui'
 import { IS_ANDROID, IS_IOS, IS_TAURI, IS_WEB } from '@/lib/platform'
 import { useTransferTabStore } from '@/store/transfer-tab-store'
+import { useSenderStore } from '@/store/sender-store'
 
 export interface UseDragDropReturn {
 	isDragActive: boolean
@@ -216,9 +217,19 @@ export function useDragDrop(
 
 	const consumeAndroidShare = useCallback(async (): Promise<boolean> => {
 		try {
-			return await beginAndroidCacheCopy(consumeShareIntent, 'file', () => {
-				useTransferTabStore.getState().requestTab('send')
-			})
+			let target: string | null = null
+			return await beginAndroidCacheCopy(
+				(onStart, onEvent, onComplete, onError) =>
+					consumeShareIntent(onStart, onEvent, onComplete, onError, (id) => {
+						target = id
+					}),
+				'file',
+				() => {
+					useTransferTabStore.getState().requestTab('send')
+					// Shared straight to a device: useSender starts and offers it.
+					if (target) useSenderStore.getState().setPendingSendTarget(target)
+				}
+			)
 		} catch (error) {
 			console.error('Failed to consume Android share intent:', error)
 			showAlert(

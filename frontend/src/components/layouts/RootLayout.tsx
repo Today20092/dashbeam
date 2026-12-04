@@ -1,4 +1,6 @@
-import { Outlet } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { onShareReceived } from '@/plugins/nativeUtils'
 
 import { AppFooter } from '../AppFooter'
 import { TitleBar } from '../TitleBar'
@@ -29,6 +31,25 @@ export function RootLayout() {
 	const { data: isWindowsPortable = false } = useIsWindowsPortable()
 	useTrayLabels()
 	useAutostartFirstRun()
+
+	// A share arriving while another page (e.g. Settings) is open goes to the
+	// Send screen, where DragDrop consumes it.
+	const navigate = useNavigate()
+	const { pathname } = useLocation()
+	useEffect(() => {
+		if (!IS_ANDROID || pathname === '/') return
+		let unlisten: (() => void) | undefined
+		let disposed = false
+		void onShareReceived(() => navigate('/')).then((fn) => {
+			if (disposed) fn()
+			else unlisten = fn
+		})
+		return () => {
+			disposed = true
+			unlisten?.()
+		}
+	}, [navigate, pathname])
+
 	return (
 		<ReceiverProvider>
 			{/* Mounts the periodic check as well as the banner, so this gate decides

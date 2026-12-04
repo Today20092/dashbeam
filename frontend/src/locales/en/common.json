@@ -154,6 +154,17 @@
 				"hint": "Anyone with this link can receive your files.",
 				"transferInProgress": "Transfer in progress - open One-time transfer to see details."
 			}
+		},
+		"unfinished": {
+			"title": "Unfinished sends",
+			"paused": "Paused",
+			"failed": "Failed",
+			"toDevice": "To {{name}}",
+			"noDevice": "Shared with a link",
+			"resume": "Resume",
+			"sendAgain": "Send again",
+			"discard": "Discard",
+			"resumeHint": "Files the other device already received are kept, so it picks up where it stopped."
 		}
 	},
 	"receiver": {
